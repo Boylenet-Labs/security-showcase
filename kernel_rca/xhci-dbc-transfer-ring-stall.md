@@ -1,0 +1,111 @@
+# Linux Kernel RCA: `xhci_dbc` Transfer-Ring `-EBUSY` Stall at 254 TRBs (`260,096 B`)
+
+## Executive Summary
+
+A Linux xHCI Debug Capability (`xhci_dbc`, `/dev/ttyDBC0`) regression introduced by upstream commit `7ee645963075651d72f8d85bee428a9b7f1f148c` (*"usb: xhci: remove legacy 'num_trbs_free' tracking"*) deterministically stalls `BULK_IN` / `BULK_OUT` transmission after **exactly 254 bulk transfers (`254 × 1024 B = 260,096 B`)**. On transfer `#255`, `xhci_dbc_queue_bulk_tx()` returns `-EBUSY` permanently, `dbc_ep_do_queue()` logs `failed to queue trbs` (`-EFAULT`), and throughput drops to `0 B/s` until USB disconnect or controller reset.
+
+- **Affected upstream window:** `v7.2-rc1` through `v7.4-rc5` (`drivers/usb/host/xhci-dbgcap.c`), plus distribution kernels carrying the backport (observed on Ubuntu 26.04 `7.0.0-44-generic` and `7.0.0-48-generic`).
+- **Root cause:** `xhci_num_trbs_free(ring)` computes free Transfer Request Blocks (TRBs) from the distance between `ring->enqueue` and `ring->dequeue`, yet `xhci-dbgcap.c` never advances `dep->ring->dequeue` when bulk requests complete.
+- **Upstream resolution:** Bug report and root-cause isolation credited upstream (`Reported-by: Matthew Boyle`) and accepted by Linux xHCI maintainer Mathias Nyman.
+
+---
+
+## Hardware & Kernel Context
+
+| Component | Verified Observation |
+|---|---|
+| Controller | Intel 800-Series (Arrow Lake / Q870) PCH xHCI (`0000:80:14.0`) |
+| Link / Speed | SuperSpeedPlus `10000M` USB 3.2 Gen 2 host-to-host DbC (`1d6b:0010` / `usb_debug` on host; `/dev/ttyDBC0` on target) |
+| Physical Wiring Note | PCH downstream-facing ports (`DFP`) present `Rp` on CC; connecting a USB-A-side adapter presenting `5.1 kΩ Rd` into the peer's `dbc`-enabled port prevents `Rp <-> Rp` link lockout |
+| Kernels Tested | Ubuntu 26.04 `7.0.0-44-generic`, `7.0.0-48-generic` (`CONFIG_USB_XHCI_HCD=y`, `CONFIG_USB_XHCI_DBGCAP=y`), verified against `torvalds/linux` `v7.4-rc5` |
+
+---
+
+## Deterministic Reproducer
+
+1. Connect two Linux hosts over a 10 Gbps USB-C DbC cable (`usb_debug` bound on host `/dev/ttyUSB0`, DbC enabled on target via `echo enable > /sys/bus/pci/devices/0000:80:14.0/dbc`, exposing `/dev/ttyDBC0`).
+2. Put both TTYs into raw non-blocking mode (`stty -F <dev> raw -echo`; in custom C bridges, open `/dev/ttyDBC0` with `O_RDWR | O_NOCTTY | O_NONBLOCK`, `CLOCAL | CREAD`, and `VMIN=1, VTIME=0` so empty reads return `-EAGAIN` to `poll()` rather than spurious `EOF`).
+3. Stream payloads exceeding `260 KiB`:
+
+| Direction / Pattern | Observed Bytes Before Wedge | TRB Count | Rate / Pacing | Outcome |
+|---|---|---|---|---|
+| Target → Host (unpaced `1024 B` writes) | `260,096 B` | `254` | ~`213 Mbps` | Permanent `-EBUSY` stall on write `#255` |
+| Host → Target (unpaced `1024 B` writes) | `260,096 B` | `254` | ~`130 Mbps` | Permanent `-EBUSY` stall on write `#255` |
+| Target → Host (`300 × 1024 B`, `2 ms` sleep between writes) | `260,096 B` | `254` | ~`4 Mbps` | Still stalls at exact byte `260,096` |
+
+The paced `4 Mbps` test eliminates bus congestion or completion races as triggers: the failure is strictly bound to **254 queued bulk TRBs**.
+
+---
+
+## `dmesg` and `ftrace` Diagnostic Methodology
+
+1. **Kernel log signature (`dmesg -w`):** Immediately upon transfer `#255`, the target logs:
+   ```text
+   xhci_hcd 0000:80:14.0: failed to queue trbs
+   ```
+   originating from `dbc_ep_do_queue()` (`drivers/usb/host/xhci-dbgcap.c`) when `xhci_dbc_queue_bulk_tx()` returns non-zero (`-EBUSY`), which `dbc_ep_do_queue()` converts into `-EFAULT`.
+
+2. **Tracing ring enqueue vs. completion retirement (`ftrace`):** Tracing `xhci_dbc_queue_bulk_tx`, `dbc_ep_do_queue`, `dbc_handle_xfer_event`, and `xhci_dbc_giveback` via `/sys/kernel/debug/tracing` (`function_graph` / `set_ftrace_filter`) confirmed:
+   - Calls `1..254` to `xhci_dbc_queue_bulk_tx()` return `0`, and `dbc_handle_xfer_event()` retires each completed `dbc_request` through `xhci_dbc_giveback()`.
+   - Hardware drains the ring cleanly (`dep->list_pending` empties between paced `2 ms` writes), yet `xhci_dbc_queue_bulk_tx()` returns `-EBUSY` deterministically on call `#255` and on every subsequent attempt.
+   - `inc_evt_deq()` executes for `dbc->ring_evt` (the DbC event ring), whereas no dequeue-pointer update occurs for `dep->ring` (the `BULK_IN` / `BULK_OUT` transfer rings).
+
+---
+
+## Root Cause: Ring Segment & TRB Accounting
+
+Prior to commit `7ee645963075651d72f8d85bee428a9b7f1f148c`, `struct xhci_ring` carried an explicit `ring->num_trbs_free` counter decremented in `xhci_dbc_queue_trb()` and incremented in `dbc_handle_xfer_event()`. Commit `7ee645963075` deleted `num_trbs_free` and updated `xhci_dbc_queue_bulk_tx()` to check free space dynamically via `xhci_num_trbs_free(ring)`:
+
+```c
+if (xhci_num_trbs_free(ring) <= num_trbs)
+    return -EBUSY;
+```
+
+`xhci_num_trbs_free(ring)` (`drivers/usb/host/xhci-ring.c`) derives free slots from the ring geometry between `ring->enqueue` and `ring->dequeue`:
+
+```c
+if (enq == ring->dequeue)
+    return ring->num_segs * (TRBS_PER_SEGMENT - 1);
+...
+last_on_seg = &enq_seg->trbs[TRBS_PER_SEGMENT - 1];
+free += last_on_seg - enq;
+```
+
+Because `drivers/usb/host/xhci-dbgcap.c` never updated `dep->ring->dequeue` when retiring completed bulk transfers:
+
+1. `dep->ring->dequeue` stays permanently pinned at `&deq_seg->trbs[0]`.
+2. A DbC endpoint transfer ring is allocated as a single segment (`TRBS_PER_SEGMENT = 256`), where index `255` holds the **Link TRB** wrapping back to `trbs[0]`.
+3. Enqueuing transfers `1..254` advances `ring->enqueue` from `trbs[0]` to `trbs[254]`.
+4. After transfer `#254`, `xhci_num_trbs_free(ring)` computes `&trbs[255] - &trbs[254] = 1`.
+5. On transfer `#255` (`num_trbs = 1`), `xhci_num_trbs_free(ring) <= 1` (`1 <= 1`) is **true** and returns `-EBUSY` permanently, blocking the enqueue path right before the Link TRB wrap-around.
+
+> **Note on prior related work:** Earlier upstream commit `a5c98e8b1398534ae1feb6e95e2d3ee5215538ed` (*"xhci: dbc: Fix full DbC transfer ring after several reconnects"*) reinitializes endpoint rings via `xhci_dbc_reinit_ep_rings()` on cable disconnect/reconnect, preventing stale cancelled No-op TRBs from accumulating across reconnect cycles, but does not advance `dep->ring->dequeue` during steady-state transfers.
+
+---
+
+## Mitigation & Fix
+
+### 1. Upstream Kernel Fix
+In `drivers/usb/host/xhci-dbgcap.c`, `dep->ring->dequeue` (and `deq_seg` on segment wrap-around) must be advanced whenever a `dbc_request` is retired inside `dbc_handle_xfer_event()` (both in the stale/stalled giveback loop and normal `xhci_dbc_giveback()`), skipping past the Link TRB at `TRBS_PER_SEGMENT - 1`:
+
+```c
+/* Advance dep->ring->dequeue when retiring each request in dbc_handle_xfer_event() */
+ring->dequeue = req->trb + 1;
+if ((le32_to_cpu(ring->dequeue->generic.field[3]) & TRB_TYPE_BITMASK) == TRB_TYPE_LINK) {
+    ring->deq_seg = ring->deq_seg->next;
+    ring->dequeue = ring->deq_seg->trbs;
+}
+```
+
+### 2. Interim Production Mitigation (`klp_xhci_dbc` Livepatch)
+To keep 10 Gbps USB-C DbC links online across kernels awaiting vendor/upstream updates without rebooting production nodes, an in-kernel livepatch (`klp_xhci_dbc`) replaces `xhci_dbc_queue_bulk_tx()` via Linux livepatching (`klp_enable_patch`):
+- Synchronizes `ring->dequeue` / `ring->deq_seg` from the oldest active entry in `dep->list_pending` (or `ring->enqueue` / `ring->enq_seg` when `list_pending` is empty) before evaluating `num_trbs_free(ring)`.
+- Enforces **21 compile-time `BUILD_BUG_ON(sizeof(...))` and `BUILD_BUG_ON(offsetof(...))` assertions** verified against target `vmlinux` BTF offsets so any kernel struct layout drift fails compilation rather than risking memory corruption.
+
+---
+
+## References
+
+- Introducing commit: [`7ee645963075651d72f8d85bee428a9b7f1f148c`](https://github.com/torvalds/linux/commit/7ee645963075651d72f8d85bee428a9b7f1f148c) (*"usb: xhci: remove legacy 'num_trbs_free' tracking"*, [patch link](https://patch.msgid.link/20260603091132.1110849-3-mathias.nyman@linux.intel.com))
+- Prior DbC reconnect ring-reinit commit: [`a5c98e8b1398534ae1feb6e95e2d3ee5215538ed`](https://github.com/torvalds/linux/commit/a5c98e8b1398534ae1feb6e95e2d3ee5215538ed) ([lore thread](https://lore.kernel.org/r/20250902105306.877476-3-mathias.nyman@linux.intel.com))
+- Upstream attribution: Bug report and root-cause analysis (`Reported-by: Matthew Boyle`) accepted by Linux xHCI maintainer Mathias Nyman.
