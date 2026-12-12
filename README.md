@@ -1,14 +1,17 @@
 # Boylenet Security Engineering Showcase
 
-Curated public extract from Matthew Boyle's private security-tooling, CI infrastructure, and bare-metal systems repositories. Every Python module in this repository is self-contained, paired with deterministic unit tests, and verified continuously on GitHub-hosted `ubuntu-latest` runners (Python 3.12).
+## Start Here (2-Minute Reviewer Path)
 
-> **Engineering Workflow Note:** All modules here were developed and hardened under an AI-assisted engineering pipeline gated by mechanical verification rather than trust: RED-first reproduction tests, strict lint/warning-as-error checks (`ruff`, `pytest -W error`), fail-closed boundary validation, linear-time CPU scaling checks against ReDoS, and cross-family adversarial review before promotion.
+1. **Upstream Linux Kernel `xHCI DbC` Transfer-Ring Stall RCA** — [`kernel_rca/xhci-dbc-transfer-ring-stall.md`](kernel_rca/xhci-dbc-transfer-ring-stall.md)  
+   Root-cause isolation of a deterministic `-EBUSY` transfer-ring wedge after 254 bulk TRBs (`260,096 B`) in Linux `xhci_dbc` (`/dev/ttyDBC0`). Credited `Reported-by: Matthew Boyle` in Linux xHCI maintainer Mathias Nyman's fix that reached the Linux USB testing tree (`usb-testing`): [upstream patch thread](https://lore-kernel.gnuweeb.org/stable/20261211171122.1099419-1-mathias.nyman%40linux.intel.com/T/).
+2. **Incident-Diagnostics Secret Redaction Example** — [`security_controls/tests/test_secret_dlp_registry.py#L11-L29`](security_controls/tests/test_secret_dlp_registry.py#L11-L29)  
+   Shows how runtime credentials (including URL-encoded and Base64 variants) are scrubbed across incident diagnostics an operator or response team might share, without echoing raw values into text output, `repr()`, or registry telemetry.
 
-See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the layered defense-in-depth topology (RFC 5737 network zones, containment boundaries, cryptographic controls, and CI provenance gates).
+I defined the threat models and fail-closed security invariants across these modules, reproduced and validated the live bare-metal Linux kernel and hardware behavior, and enforced the CI verification gates. This repository is a curated, standalone public extract from my private security-tooling, CI infrastructure, and systems repositories (see [`ARCHITECTURE.md`](ARCHITECTURE.md) for the layered defense-in-depth topology).
 
 ---
 
-## Repository Architecture
+## Repository Layout
 
 ```text
 .
@@ -23,7 +26,7 @@ See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the layered defense-in-depth topolo
 │   └── xhci-dbc-transfer-ring-stall.md
 ├── .github/
 │   ├── scripts/opsec_hygiene_check.py
-│   └── workflows/ci.yml        # GitHub-hosted ubuntu-latest CI (ruff, pytest, OPSEC scan, gitleaks)
+│   └── workflows/ci.yml        # GitHub-hosted ubuntu-latest CI (ruff, pytest, OPSEC scan, gitleaks --redact=100)
 └── pyproject.toml
 ```
 
@@ -66,11 +69,15 @@ See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the layered defense-in-depth topolo
 
 ## 4. Linux Kernel Root-Cause Analysis (`kernel_rca/`)
 
-- **[`xhci-dbc-transfer-ring-stall.md`](kernel_rca/xhci-dbc-transfer-ring-stall.md)**: Root-cause analysis of an upstream Linux kernel `xhci_dbc` (`/dev/ttyDBC0`) regression introduced by commit `7ee645963075651d72f8d85bee428a9b7f1f148c` (*"usb: xhci: remove legacy 'num_trbs_free' tracking"*), where missing `dep->ring->dequeue` advancement wedges bulk transmission deterministically with `-EBUSY` after **254 TRBs (`260,096 B`)**. Covers deterministic paced reproducers, `dmesg`/`ftrace` verification, Link-TRB ring geometry, an interim BTF-checked `klp_xhci_dbc` livepatch mitigation, and the upstream bug report (`Reported-by: Matthew Boyle`, accepted by Mathias Nyman).
+- **[`xhci-dbc-transfer-ring-stall.md`](kernel_rca/xhci-dbc-transfer-ring-stall.md)**: Root-cause analysis of an upstream Linux kernel `xhci_dbc` (`/dev/ttyDBC0`) regression introduced by commit `7ee645963075651d72f8d85bee428a9b7f1f148c` (*"usb: xhci: remove legacy 'num_trbs_free' tracking"*), where missing `dep->ring->dequeue` advancement wedges bulk transmission deterministically with `-EBUSY` after **254 TRBs (`260,096 B`)**. Covers deterministic paced reproducers, `dmesg`/`ftrace` verification, Link-TRB ring geometry, an interim BTF-checked `klp_xhci_dbc` livepatch mitigation, and the upstream bug report (`Reported-by: Matthew Boyle`; fix reached `usb-testing`).
 
 ---
 
-## Running Verification Locally
+## Engineering Workflow & Verification
+
+All modules here were developed and hardened under an AI-assisted engineering pipeline gated by mechanical verification rather than trust: RED-first reproduction tests, strict lint/warning-as-error checks (`ruff`, `pytest -W error`), fail-closed boundary validation, linear-time CPU scaling checks against ReDoS, and independent cross-family adversarial review before promotion.
+
+### Running Verification Locally
 
 Requires Python `>= 3.12`, `cryptography`, `pytest`, and `ruff`:
 
@@ -80,7 +87,7 @@ pytest -q
 python .github/scripts/opsec_hygiene_check.py
 ```
 
-In CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)), every push and pull request to `main` runs on `ubuntu-latest` and executes `ruff check .`, `pytest -q` (with warnings treated as errors), the repository OPSEC/symlink hygiene gate, and SHA-256-verified `gitleaks` scans across both the working tree and git history.
+In CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)), every push and pull request to `main` runs on GitHub-hosted `ubuntu-latest` (Python 3.12) and executes `ruff check .`, `pytest -q` (with warnings treated as errors), the repository OPSEC/symlink hygiene gate, and SHA-256-verified `gitleaks` (`--redact=100`) scans across both the working tree and git history.
 
 ---
 
