@@ -64,16 +64,25 @@ def _is_allowed_ip(addr_str: str) -> bool:
 
 
 def iter_repo_paths(root: Path) -> list[Path]:
-    """Return tracked files when in a git checkout, otherwise walk non-cache files."""
+    """Return tracked and non-ignored untracked files in git, else walk non-cache files."""
     if (root / ".git").exists():
         proc = subprocess.run(
-            ["git", "-C", str(root), "ls-files", "-z"],
+            [
+                "git",
+                "-C",
+                str(root),
+                "ls-files",
+                "--cached",
+                "--others",
+                "--exclude-standard",
+                "-z",
+            ],
             capture_output=True,
             check=False,
         )
         if proc.returncode == 0:
-            entries = [p for p in proc.stdout.decode("utf-8").split("\0") if p]
-            return sorted(root / rel for rel in entries)
+            entries = sorted({p for p in proc.stdout.decode("utf-8").split("\0") if p})
+            return [root / rel for rel in entries]
     paths: list[Path] = []
     for cur, dirs, files in os.walk(root):
         dirs[:] = sorted(d for d in dirs if d not in IGNORED_PARTS)
@@ -127,7 +136,7 @@ def scan_repository(root: Path) -> list[str]:
 
     if (root / ".git").exists():
         proc = subprocess.run(
-            ["git", "-C", str(root), "log", "--format=%H %ae %ce"],
+            ["git", "-C", str(root), "log", "--format=%H%x09%an%x09%ae%x09%cn%x09%ce"],
             capture_output=True,
             text=True,
             check=False,
@@ -136,15 +145,18 @@ def scan_repository(root: Path) -> list[str]:
             findings.append("git-metadata: unable to inspect commit log")
         else:
             for line in proc.stdout.splitlines():
-                parts = line.split()
-                if len(parts) != 3:
+                parts = line.split("\t")
+                if len(parts) != 5:
                     continue
-                sha, ae, ce = parts
-                for email in (ae, ce):
-                    if not email.endswith("@users.noreply.github.com"):
-                        findings.append(
-                            f"git-metadata:{sha[:12]}: non-noreply email {email}"
-                        )
+                sha, an, ae, cn, ce = parts
+                for name, email in ((an, ae), (cn, ce)):
+                    if email.endswith("@users.noreply.github.com"):
+                        continue
+                    if name == "GitHub" and email == "noreply@github.com":
+                        continue
+                    findings.append(
+                        f"git-metadata:{sha[:12]}: non-noreply email {email}"
+                    )
     return findings
 
 
