@@ -6,7 +6,7 @@ A Linux xHCI Debug Capability (`xhci_dbc`, `/dev/ttyDBC0`) regression introduced
 
 - **Affected upstream window:** `v7.2-rc1` through `v7.4-rc5` (`drivers/usb/host/xhci-dbgcap.c`), plus distribution kernels carrying the backport (observed on Ubuntu 26.04 `7.0.0-44-generic` and `7.0.0-48-generic`).
 - **Root cause:** `xhci_num_trbs_free(ring)` computes free Transfer Request Blocks (TRBs) from the distance between `ring->enqueue` and `ring->dequeue`, yet `xhci-dbgcap.c` never advances `dep->ring->dequeue` when bulk requests complete.
-- **Upstream resolution:** Bug report and root-cause isolation credited upstream (`Reported-by: Matthew Boyle`) and accepted by Linux xHCI maintainer Mathias Nyman.
+- **Upstream status & credit:** Bug report and root-cause isolation credited upstream (`Reported-by: Matthew Boyle`), accepted by Linux xHCI maintainer Mathias Nyman, with the fix reaching the Linux USB testing tree (`usb-testing`) via [the upstream patch thread](https://lore-kernel.gnuweeb.org/stable/20261211171122.1099419-1-mathias.nyman%40linux.intel.com/T/).
 
 ---
 
@@ -106,6 +106,6 @@ To keep 10 Gbps USB-C DbC links online across kernels awaiting vendor/upstream u
 
 ## References
 
+- Fix patch thread (`usb-testing` tree, `Reported-by: Matthew Boyle`): [Mathias Nyman — `usb: xhci: dbc` transfer-ring dequeue fix](https://lore-kernel.gnuweeb.org/stable/20261211171122.1099419-1-mathias.nyman%40linux.intel.com/T/)
 - Introducing commit: [`7ee645963075651d72f8d85bee428a9b7f1f148c`](https://github.com/torvalds/linux/commit/7ee645963075651d72f8d85bee428a9b7f1f148c) (*"usb: xhci: remove legacy 'num_trbs_free' tracking"*, [patch link](https://patch.msgid.link/20260603091132.1110849-3-mathias.nyman@linux.intel.com))
 - Prior DbC reconnect ring-reinit commit: [`a5c98e8b1398534ae1feb6e95e2d3ee5215538ed`](https://github.com/torvalds/linux/commit/a5c98e8b1398534ae1feb6e95e2d3ee5215538ed) ([lore thread](https://lore.kernel.org/r/20250902105306.877476-3-mathias.nyman@linux.intel.com))
-- Upstream attribution: Bug report and root-cause analysis (`Reported-by: Matthew Boyle`) accepted by Linux xHCI maintainer Mathias Nyman.
