@@ -1,8 +1,10 @@
 # Boylenet Security Engineering Showcase
 
-Curated public extract from Matthew Boyle's private security-tooling, CI infrastructure, and bare-metal systems repositories. Every Python module in this repository is self-contained (Python 3.12+ standard library only at runtime), paired with deterministic unit tests, and verified continuously on GitHub-hosted `ubuntu-latest` runners.
+Curated public extract from Matthew Boyle's private security-tooling, CI infrastructure, and bare-metal systems repositories. Every Python module in this repository is self-contained, paired with deterministic unit tests, and verified continuously on GitHub-hosted `ubuntu-latest` runners (Python 3.12).
 
-> **Engineering Workflow Note:** All modules here were developed and hardened under an AI-assisted engineering pipeline gated by mechanical verification rather than trust: RED-first reproduction tests, strict lint/warning-as-error checks (`ruff`, `pytest -W error`), fail-closed boundary validation, and cross-family adversarial review before promotion.
+> **Engineering Workflow Note:** All modules here were developed and hardened under an AI-assisted engineering pipeline gated by mechanical verification rather than trust: RED-first reproduction tests, strict lint/warning-as-error checks (`ruff`, `pytest -W error`), fail-closed boundary validation, linear-time CPU scaling checks against ReDoS, and cross-family adversarial review before promotion.
+
+See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the layered defense-in-depth topology (RFC 5737 network zones, containment boundaries, cryptographic controls, and CI provenance gates).
 
 ---
 
@@ -10,7 +12,10 @@ Curated public extract from Matthew Boyle's private security-tooling, CI infrast
 
 ```text
 .
-├── security_controls/          # Runtime DLP, token telemetry, rate pacing, webhook DLQ, backup GFS policy
+├── ARCHITECTURE.md             # Layered defense-in-depth topology & Mermaid diagram
+├── security_controls/          # Runtime DLP, URL/SSRF guard, AES-GCM vault, header audit, ReDoS guard, etc.
+│   └── tests/
+├── containment/                # AppArmor 4.0 confinement profile & hardened bubblewrap sandbox builder/auditor
 │   └── tests/
 ├── ci_provenance/              # SHA-bound promotion receipts, container audit, Prometheus AST guard
 │   └── tests/
@@ -28,7 +33,11 @@ Curated public extract from Matthew Boyle's private security-tooling, CI infrast
 
 | Module | Threat Model & Key Invariants | Tests |
 |---|---|---|
+| [`route_header_audit.py`](security_controls/route_header_audit.py) | **HTTP response-header, CSP, CORS & cookie posture auditor.** Inspects route header specs and statically parses Flask `after_request` AST hooks for required defensive headers (`CSP`, `HSTS`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`); rejects wildcard/credential CORS leaks; audits `HttpOnly`/`Secure`/`SameSite`/`__Host-` cookie flags; redacts credential-bearing headers to `hash8:<8-hex>`; fails closed with score `0` on unparseable inputs. | [`test_route_header_audit.py`](security_controls/tests/test_route_header_audit.py) |
+| [`url_secret_boundary.py`](security_controls/url_secret_boundary.py) | **URL credential boundary redactor & DNS-rebinding-safe SSRF egress guard.** Masks URL `userinfo@` and sensitive query parameters (`X-Amz-Signature`, `SAMLResponse`, nested `access_token`) across raw, JSON-escaped, and multi-layer percent-encoded URLs in linear time; validates outbound HTTP(S) targets by rejecting smuggling/obfuscated IPv4 literals, inspecting IPv6-embedded IPv4 tunnels, checking all DNS A/AAAA answers, and pinning vetted IPs. | [`test_url_secret_boundary.py`](security_controls/tests/test_url_secret_boundary.py) |
+| [`vault_crypto.py`](security_controls/vault_crypto.py) | **Authenticated secret-vault envelope (`AES-256-GCM` + `scrypt`).** Derives 256-bit keys with bounded `scrypt` parameters; encrypts secrets with fresh CSPRNG 96-bit nonces and schema+key AAD binding to stop cross-key ciphertext transplants; provides constant-time passphrase verifier checks (`hmac.compare_digest`); writes `0600` files atomically while refusing symlinks and weak file permissions. | [`test_vault_crypto.py`](security_controls/tests/test_vault_crypto.py) |
 | [`secret_dlp_registry.py`](security_controls/secret_dlp_registry.py) | **In-memory literal DLP scrubber.** Generates raw, URL-encoded (`quote`, `quote_plus`), Base64, and URL-safe Base64 variants per registered secret; merges overlapping lookahead spans longest-first so suffixes cannot leak; prevents label self-echo; locks only on writes/compilation so readers run lock-free on immutable snapshots. | [`test_secret_dlp_registry.py`](security_controls/tests/test_secret_dlp_registry.py) |
+| [`redaction_timing.py`](security_controls/redaction_timing.py) | **ReDoS & linear CPU scaling verification harness.** Uses `time.thread_time()` with equal batch sizing and thread-CPU/wall-time ceilings to detect quadratic backtracking regressions without flaky shared-CI preemption noise; verified with quadratic/slow-CPU positive controls against `secret_dlp_registry` and `url_secret_boundary`. | [`test_redaction_timing.py`](security_controls/tests/test_redaction_timing.py) |
 | [`token_lifecycle.py`](security_controls/token_lifecycle.py) | **Unverified JWT expiry telemetry.** Canonical unpadded Base64url round-trip validation; bounded token size (`8192 B`); strict rejection of JSON `NaN`/`Infinity` and boolean claims; redacts cookie names echoing any token prefix across the jar. *Explicitly never used for authentication.* | [`test_token_lifecycle.py`](security_controls/tests/test_token_lifecycle.py) |
 | [`rate_adapter.py`](security_controls/rate_adapter.py) | **Per-domain AIMD rate-limit controller.** Thread-safe domain isolation; parses `Retry-After` (`delay-seconds` and RFC 7231 `HTTP-date`) and `RateLimit`/`X-RateLimit-*` structured quota windows; caps extreme waits (`MAX_RETRY_AFTER_S = 86400s`); falls back safely on `NaN`/`inf`/malformed inputs. | [`test_rate_adapter.py`](security_controls/tests/test_rate_adapter.py) |
 | [`webhook_dlq.py`](security_controls/webhook_dlq.py) | **Encrypted-metadata-free persistent webhook DLQ.** Stores only SHA-256 endpoint/payload digests in `0600` JSONL logs under directory `flock`; refuses symlinks (`O_NOFOLLOW`) and duplicate JSON keys; enforces atomic `fsync` + `os.replace` compaction; quarantines permanent HTTP `4xx` poison pills; verifies constant-time HMAC-SHA256 replay envelopes (`X-BD-Timestamp`, `X-BD-Delivery-Id`, `X-BD-Signature`). | [`test_webhook_dlq.py`](security_controls/tests/test_webhook_dlq.py) |
@@ -36,7 +45,16 @@ Curated public extract from Matthew Boyle's private security-tooling, CI infrast
 
 ---
 
-## 2. CI Supply-Chain Provenance & Observability Safety Gates (`ci_provenance/`)
+## 2. Workload Containment (`containment/`)
+
+| Artifact | Threat Model & Key Invariants | Tests |
+|---|---|---|
+| [`apparmor-sandbox.profile`](containment/apparmor-sandbox.profile) | **AppArmor 4.0 narrow confinement profile for `/usr/bin/bwrap`.** Preserves `kernel.apparmor_restrict_unprivileged_userns=1` host-wide while confining `bwrap` with read-only OS trees, ephemeral scratch dirs, and explicit `deny` rules for `/etc/shadow`, `~/.ssh`, `~/.gnupg`, `~/.aws`, and vault files. | [`test_bwrap_sandbox.py`](containment/tests/test_bwrap_sandbox.py) |
+| [`bwrap_sandbox.py`](containment/bwrap_sandbox.py) | **Hardened `bubblewrap` command builder & profile/command policy auditor.** Enforces `--unshare-all`, `--die-with-parent`, `--new-session`, `--clearenv`, `--ro-bind` rootfs subtrees, `--` flag separation, symlink/traversal refusal, and sensitive host-path deny-lists; fails closed on profile or argv policy drift. | [`test_bwrap_sandbox.py`](containment/tests/test_bwrap_sandbox.py) |
+
+---
+
+## 3. CI Supply-Chain Provenance & Observability Safety Gates (`ci_provenance/`)
 
 | Module | Threat Model & Key Invariants | Tests |
 |---|---|---|
@@ -46,7 +64,7 @@ Curated public extract from Matthew Boyle's private security-tooling, CI infrast
 
 ---
 
-## 3. Linux Kernel Root-Cause Analysis (`kernel_rca/`)
+## 4. Linux Kernel Root-Cause Analysis (`kernel_rca/`)
 
 - **[`xhci-dbc-transfer-ring-stall.md`](kernel_rca/xhci-dbc-transfer-ring-stall.md)**: Root-cause analysis of an upstream Linux kernel `xhci_dbc` (`/dev/ttyDBC0`) regression introduced by commit `7ee645963075651d72f8d85bee428a9b7f1f148c` (*"usb: xhci: remove legacy 'num_trbs_free' tracking"*), where missing `dep->ring->dequeue` advancement wedges bulk transmission deterministically with `-EBUSY` after **254 TRBs (`260,096 B`)**. Covers deterministic paced reproducers, `dmesg`/`ftrace` verification, Link-TRB ring geometry, an interim BTF-checked `klp_xhci_dbc` livepatch mitigation, and the upstream bug report (`Reported-by: Matthew Boyle`, accepted by Mathias Nyman).
 
@@ -54,7 +72,7 @@ Curated public extract from Matthew Boyle's private security-tooling, CI infrast
 
 ## Running Verification Locally
 
-Requires Python `>= 3.12`, `pytest`, and `ruff`:
+Requires Python `>= 3.12`, `cryptography`, `pytest`, and `ruff`:
 
 ```bash
 ruff check .

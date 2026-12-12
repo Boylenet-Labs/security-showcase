@@ -64,16 +64,25 @@ def _is_allowed_ip(addr_str: str) -> bool:
 
 
 def iter_repo_paths(root: Path) -> list[Path]:
-    """Return tracked files when in a git checkout, otherwise walk non-cache files."""
+    """Return tracked and non-ignored untracked files in git, else walk non-cache files."""
     if (root / ".git").exists():
         proc = subprocess.run(
-            ["git", "-C", str(root), "ls-files", "-z"],
+            [
+                "git",
+                "-C",
+                str(root),
+                "ls-files",
+                "--cached",
+                "--others",
+                "--exclude-standard",
+                "-z",
+            ],
             capture_output=True,
             check=False,
         )
         if proc.returncode == 0:
-            entries = [p for p in proc.stdout.decode("utf-8").split("\0") if p]
-            return sorted(root / rel for rel in entries)
+            entries = sorted({p for p in proc.stdout.decode("utf-8").split("\0") if p})
+            return [root / rel for rel in entries]
     paths: list[Path] = []
     for cur, dirs, files in os.walk(root):
         dirs[:] = sorted(d for d in dirs if d not in IGNORED_PARTS)

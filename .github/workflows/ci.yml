@@ -27,8 +27,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install lint and test tools
-        run: python -m pip install --upgrade pip && pip install pytest ruff
+      - name: Install lint, test, and crypto tools
+        run: python -m pip install --upgrade pip && pip install pytest ruff cryptography
 
       - name: Ruff lint
         run: ruff check .

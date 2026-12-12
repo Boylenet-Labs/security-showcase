@@ -1,17 +1,20 @@
 [project]
 name = "boylenet-security-showcase"
-version = "0.1.0"
-description = "Curated security controls, CI supply-chain provenance gates, and Linux kernel xHCI DbC root-cause analysis"
+version = "0.2.0"
+description = "Curated security controls, containment profiles, CI supply-chain provenance gates, and Linux kernel xHCI DbC root-cause analysis"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "cryptography>=42.0",
+]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = [
     "security_controls/tests",
     "ci_provenance/tests",
+    "containment/tests",
 ]
 filterwarnings = [
     "error",
