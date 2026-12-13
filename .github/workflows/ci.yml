@@ -27,8 +27,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install lint, test, and crypto tools
-        run: python -m pip install --upgrade pip && pip install pytest ruff cryptography
+      - name: Install pinned verification environment
+        run: python -m pip install --disable-pip-version-check --require-hashes -r requirements-ci.txt
 
       - name: Ruff lint
         run: ruff check .

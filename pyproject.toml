@@ -1,3 +1,7 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "boylenet-security-showcase"
 version = "0.2.0"
@@ -6,8 +10,17 @@ readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.12"
 dependencies = [
-    "cryptography>=42.0",
+    "cryptography>=42.0,<52.0",
 ]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=9.2,<10.0",
+    "ruff>=0.17,<0.18",
+]
+
+[tool.setuptools]
+packages = ["security_controls", "ci_provenance", "containment"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
