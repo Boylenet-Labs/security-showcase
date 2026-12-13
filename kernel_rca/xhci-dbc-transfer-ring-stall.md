@@ -2,22 +2,24 @@
 
 ## Executive Summary
 
-A Linux xHCI Debug Capability (`xhci_dbc`, `/dev/ttyDBC0`) regression introduced by upstream commit `7ee645963075651d72f8d85bee428a9b7f1f148c` (*"usb: xhci: remove legacy 'num_trbs_free' tracking"*) deterministically stalls `BULK_IN` / `BULK_OUT` transmission after **exactly 254 bulk transfers (`254 × 1024 B = 260,096 B`)**. On transfer `#255`, `xhci_dbc_queue_bulk_tx()` returns `-EBUSY` permanently, `dbc_ep_do_queue()` logs `failed to queue trbs` (`-EFAULT`), and throughput drops to `0 B/s` until USB disconnect or controller reset.
+A Linux xHCI Debug Capability (`xhci_dbc`, `/dev/ttyDBC0`) regression introduced by upstream commit [`7ee645963075651d72f8d85bee428a9b7f1f148c`](https://github.com/torvalds/linux/commit/7ee645963075651d72f8d85bee428a9b7f1f148c) (*"usb: xhci: remove legacy 'num_trbs_free' tracking"*) deterministically stalls `BULK_IN` / `BULK_OUT` transmission after **exactly 254 bulk transfers (`254 × 1024 B = 260,096 B`)**. On transfer `#255`, `xhci_dbc_queue_bulk_tx()` returns `-EBUSY` permanently, `dbc_ep_do_queue()` logs `failed to queue trbs` (`-EFAULT`), and throughput drops to `0 B/s` until USB disconnect or controller reset.
 
-- **Affected upstream window:** `v7.2-rc1` through `v7.4-rc5` (`drivers/usb/host/xhci-dbgcap.c`), plus distribution kernels carrying the backport (observed on Ubuntu 26.04 `7.0.0-44-generic` and `7.0.0-48-generic`).
+- **Affected upstream window (verified 2026-12-13):** Introduced in `v7.2-rc1` and still unpatched in `torvalds/linux` mainline tags inspected through `v7.4-rc6` (`drivers/usb/host/xhci-dbgcap.c`), plus distribution kernels carrying the backport (observed by the author on Ubuntu 26.04 `7.0.0-44-generic` and `7.0.0-48-generic`).
 - **Root cause:** `xhci_num_trbs_free(ring)` computes free Transfer Request Blocks (TRBs) from the distance between `ring->enqueue` and `ring->dequeue`, yet `xhci-dbgcap.c` never advances `dep->ring->dequeue` when bulk requests complete.
-- **Upstream status & credit:** Bug report and root-cause isolation credited upstream (`Reported-by: Matthew Boyle`), accepted by Linux xHCI maintainer Mathias Nyman, with the fix reaching the Linux USB testing tree (`usb-testing`) via [the upstream patch thread](https://lore-kernel.gnuweeb.org/stable/20261211171122.1099419-1-mathias.nyman%40linux.intel.com/T/).
+- **Upstream disposition (verified 2026-12-13):** Reported in [Kernel Bugzilla `#222348`](https://bugzilla.kernel.org/show_bug.cgi?id=222348) (2026-11-30). Linux xHCI maintainer Mathias Nyman authored a fix credited `Reported-by: Matthew Boyle` ([`v2` patch thread](https://patch.msgid.link/20261211171122.1099419-1-mathias.nyman@linux.intel.com)), which USB maintainer Greg Kroah-Hartman applied on 2026-12-11 as commit [`07c25043b233834ee0c407f41875161f4fea1bb6`](https://git.kernel.org/pub/scm/linux/kernel/git/gregkh/usb.git/commit/?id=07c25043b233834ee0c407f41875161f4fea1bb6) in `gregkh/usb.git` (`usb-testing` and `usb-next`, targeted for `v7.5-rc1` with `Cc: stable mailing list`). It has **not yet landed in `torvalds/linux` mainline or released `-stable` / distribution updates**, and Bugzilla `#222348` remains `NEW`.
 
 ---
 
 ## Hardware & Kernel Context
 
-| Component | Verified Observation |
+| Component | Observation / Reference |
 |---|---|
-| Controller | Intel 800-Series (Arrow Lake / Q870) PCH xHCI (`0000:80:14.0`) |
-| Link / Speed | SuperSpeedPlus `10000M` USB 3.2 Gen 2 host-to-host DbC (`1d6b:0010` / `usb_debug` on host; `/dev/ttyDBC0` on target) |
+| Controller (author lab) | Intel 800-Series (Arrow Lake / Q870) PCH xHCI (`0000:80:14.0`) |
+| Link / Speed (author lab) | SuperSpeedPlus `10000M` USB 3.2 Gen 2 host-to-host DbC (`1d6b:0010` / `usb_debug` on host; `/dev/ttyDBC0` on target) |
 | Physical Wiring Note | PCH downstream-facing ports (`DFP`) present `Rp` on CC; connecting a USB-A-side adapter presenting `5.1 kΩ Rd` into the peer's `dbc`-enabled port prevents `Rp <-> Rp` link lockout |
-| Kernels Tested | Ubuntu 26.04 `7.0.0-44-generic`, `7.0.0-48-generic` (`CONFIG_USB_XHCI_HCD=y`, `CONFIG_USB_XHCI_DBGCAP=y`), verified against `torvalds/linux` `v7.4-rc5` |
+| Kernels Inspected | Author hardware tests on Ubuntu 26.04 `7.0.0-44-generic` and `7.0.0-48-generic` (`CONFIG_USB_XHCI_HCD=y`, `CONFIG_USB_XHCI_DBGCAP=y`); upstream source verified in `torvalds/linux` `v7.4-rc5` and `v7.4-rc6` |
+
+> **Scope note:** Hardware measurements and kernel traces below come from the author's bare-metal test environment (summarized in [Bugzilla `#222348`](https://bugzilla.kernel.org/show_bug.cgi?id=222348)); raw `dmesg`/`ftrace` captures are not published in this repository.
 
 ---
 
@@ -79,33 +81,47 @@ Because `drivers/usb/host/xhci-dbgcap.c` never updated `dep->ring->dequeue` when
 4. After transfer `#254`, `xhci_num_trbs_free(ring)` computes `&trbs[255] - &trbs[254] = 1`.
 5. On transfer `#255` (`num_trbs = 1`), `xhci_num_trbs_free(ring) <= 1` (`1 <= 1`) is **true** and returns `-EBUSY` permanently, blocking the enqueue path right before the Link TRB wrap-around.
 
-> **Note on prior related work:** Earlier upstream commit `a5c98e8b1398534ae1feb6e95e2d3ee5215538ed` (*"xhci: dbc: Fix full DbC transfer ring after several reconnects"*) reinitializes endpoint rings via `xhci_dbc_reinit_ep_rings()` on cable disconnect/reconnect, preventing stale cancelled No-op TRBs from accumulating across reconnect cycles, but does not advance `dep->ring->dequeue` during steady-state transfers.
+> **Note on prior related work:** Earlier upstream commit [`a5c98e8b1398534ae1feb6e95e2d3ee5215538ed`](https://github.com/torvalds/linux/commit/a5c98e8b1398534ae1feb6e95e2d3ee5215538ed) (*"xhci: dbc: Fix full DbC transfer ring after several reconnects"*) reinitializes endpoint rings via `xhci_dbc_reinit_ep_rings()` on cable disconnect/reconnect, preventing stale cancelled No-op TRBs from accumulating across reconnect cycles, but does not advance `dep->ring->dequeue` during steady-state transfers.
 
 ---
 
-## Mitigation & Fix
+## Upstream Fix & Interim Workaround
 
-### 1. Upstream Kernel Fix
-In `drivers/usb/host/xhci-dbgcap.c`, `dep->ring->dequeue` (and `deq_seg` on segment wrap-around) must be advanced whenever a `dbc_request` is retired inside `dbc_handle_xfer_event()` (both in the stale/stalled giveback loop and normal `xhci_dbc_giveback()`), skipping past the Link TRB at `TRBS_PER_SEGMENT - 1`:
+### 1. Upstream Maintainer Patch (Queued in `gregkh/usb.git` `usb-testing` / `usb-next`)
+
+In commit [`07c25043b233834ee0c407f41875161f4fea1bb6`](https://git.kernel.org/pub/scm/linux/kernel/git/gregkh/usb.git/commit/?id=07c25043b233834ee0c407f41875161f4fea1bb6), Linux xHCI maintainer Mathias Nyman exposed `xhci_dma_to_trb()` from `drivers/usb/host/xhci-ring.c` in `drivers/usb/host/xhci.h` and updated `dbc_handle_xfer_event()` in `drivers/usb/host/xhci-dbgcap.c` to set `ring->dequeue` directly from the completed request's DMA TRB pointer:
 
 ```c
-/* Advance dep->ring->dequeue when retiring each request in dbc_handle_xfer_event() */
-ring->dequeue = req->trb + 1;
-if ((le32_to_cpu(ring->dequeue->generic.field[3]) & TRB_TYPE_BITMASK) == TRB_TYPE_LINK) {
-    ring->deq_seg = ring->deq_seg->next;
-    ring->dequeue = ring->deq_seg->trbs;
+/* drivers/usb/host/xhci-dbgcap.c (commit 07c25043b233 in usb-testing / usb-next) */
+if (r->trb_dma == event->trans_event.buffer) {
+    ring->dequeue = xhci_dma_to_trb(ring->deq_seg, r->trb_dma, &ring->deq_seg);
+    req = r;
+    break;
 }
 ```
 
-### 2. Interim Production Mitigation (`klp_xhci_dbc` Livepatch)
-To keep 10 Gbps USB-C DbC links online across kernels awaiting vendor/upstream updates without rebooting production nodes, an in-kernel livepatch (`klp_xhci_dbc`) replaces `xhci_dbc_queue_bulk_tx()` via Linux livepatching (`klp_enable_patch`):
-- Synchronizes `ring->dequeue` / `ring->deq_seg` from the oldest active entry in `dep->list_pending` (or `ring->enqueue` / `ring->enq_seg` when `list_pending` is empty) before evaluating `num_trbs_free(ring)`.
-- Enforces **21 compile-time `BUILD_BUG_ON(sizeof(...))` and `BUILD_BUG_ON(offsetof(...))` assertions** verified against target `vmlinux` BTF offsets so any kernel struct layout drift fails compilation rather than risking memory corruption.
+### 2. Initial Proposal (`Bugzilla #222348`) & Private Interim Livepatch
+
+- **Initial author proposal:** In [Bugzilla `#222348`](https://bugzilla.kernel.org/show_bug.cgi?id=222348), the author originally proposed advancing `ring->dequeue = req->trb + 1` on request retirement and wrapping past `TRB_TYPE_LINK` at `TRBS_PER_SEGMENT - 1`. In the upstream commit message, Mathias Nyman credited that work while choosing the `xhci_dma_to_trb()` lookup above instead.
+- **Private interim livepatch (not shipped here):** To keep local USB-C DbC links usable on Ubuntu kernels awaiting upstream and vendor updates, the author applied a private out-of-tree kernel livepatch (`klp_xhci_dbc`) around `xhci_dbc_queue_bulk_tx()` in their own environment. That livepatch source is private and not included in this showcase.
+
+---
+
+## Attribution, Observations & Remaining Uncertainty
+
+| Category | Verifiable Boundary |
+|---|---|
+| **Personal observations (Matthew Boyle)** | Bare-metal reproduction on Intel 800-Series PCH xHCI (`0000:80:14.0`) with Ubuntu 26.04 `7.0.0-44-generic` / `7.0.0-48-generic`; paced `2 ms` isolation of the 254-TRB (`260,096 B`) stall; private `dmesg` / `ftrace` diagnostics; filing [Bugzilla `#222348`](https://bugzilla.kernel.org/show_bug.cgi?id=222348) and initial `req->trb + 1` patch attachments. |
+| **AI assistance** | AI coding/analysis tools assisted in checking ring-wrapping arithmetic, inspecting kernel paths, and drafting/editing documentation; all hardware experiments, traces, Bugzilla reports, and mailing-list submissions were executed and verified directly by the author. |
+| **Community & maintainer contributions** | Michał Pecio reviewed Bugzilla `#222348` and directed mailing-list submission; Mathias Nyman authored [`07c25043b233834ee0c407f41875161f4fea1bb6`](https://git.kernel.org/pub/scm/linux/kernel/git/gregkh/usb.git/commit/?id=07c25043b233834ee0c407f41875161f4fea1bb6) (`xhci_dma_to_trb()` approach, crediting `Reported-by: Matthew Boyle`); Greg Kroah-Hartman reviewed `v1`, requested a `usb-testing` rebase, and merged `v2` into `usb-testing` and `usb-next`. |
+| **Remaining uncertainty** | As of 2026-12-13, `07c25043b233` is queued in `gregkh/usb.git` (`usb-testing` / `usb-next`) for `v7.5-rc1` (`Cc: stable mailing list`) and has **not yet merged into `torvalds/linux` mainline, `-stable` releases, or Ubuntu vendor kernels**; Bugzilla `#222348` remains `NEW`. This public repository also does not claim independent hardware re-verification of Mathias Nyman's `v2` (`xhci_dma_to_trb`) patch beyond inspecting the public commit. |
 
 ---
 
 ## References
 
-- Fix patch thread (`usb-testing` tree, `Reported-by: Matthew Boyle`): [Mathias Nyman — `usb: xhci: dbc` transfer-ring dequeue fix](https://lore-kernel.gnuweeb.org/stable/20261211171122.1099419-1-mathias.nyman%40linux.intel.com/T/)
+- Queued upstream commit (`usb-testing` / `usb-next`, `Reported-by: Matthew Boyle`): [`07c25043b233834ee0c407f41875161f4fea1bb6`](https://git.kernel.org/pub/scm/linux/kernel/git/gregkh/usb.git/commit/?id=07c25043b233834ee0c407f41875161f4fea1bb6)
+- Upstream `v2` patch thread (`linux-usb` / `stable`): [`20261211171122.1099419-1-mathias.nyman@linux.intel.com`](https://patch.msgid.link/20261211171122.1099419-1-mathias.nyman@linux.intel.com)
+- Linux Kernel Bugzilla report: [`Bug 222348`](https://bugzilla.kernel.org/show_bug.cgi?id=222348)
 - Introducing commit: [`7ee645963075651d72f8d85bee428a9b7f1f148c`](https://github.com/torvalds/linux/commit/7ee645963075651d72f8d85bee428a9b7f1f148c) (*"usb: xhci: remove legacy 'num_trbs_free' tracking"*, [patch link](https://patch.msgid.link/20260603091132.1110849-3-mathias.nyman@linux.intel.com))
 - Prior DbC reconnect ring-reinit commit: [`a5c98e8b1398534ae1feb6e95e2d3ee5215538ed`](https://github.com/torvalds/linux/commit/a5c98e8b1398534ae1feb6e95e2d3ee5215538ed) ([lore thread](https://lore.kernel.org/r/20250902105306.877476-3-mathias.nyman@linux.intel.com))
