@@ -62,7 +62,7 @@ To keep public claims strictly aligned with what an external reviewer can verify
   - *Personal observations (Matthew Boyle):* Bare-metal Arrow Lake PCH xHCI (`0000:80:14.0`) reproduction on Ubuntu 26.04 `7.0.0-44-generic` / `7.0.0-48-generic`, paced `2 ms` isolation of the 254-TRB stall, private `dmesg`/`ftrace` tracing, [Bugzilla `#222348`](https://bugzilla.kernel.org/show_bug.cgi?id=222348) report with initial `req->trb + 1` patch attachments, and a private interim `klp_xhci_dbc` livepatch workaround (raw kernel traces and private livepatch source are not shipped in this repository).
   - *AI assistance:* AI assistants helped verify ring-wrapping arithmetic, inspect upstream kernel source paths, and draft/edit documentation; all hardware reproduction, kernel tracing, Bugzilla reporting, and mailing-list correspondence were executed and verified directly by the author.
   - *Community & maintainer contributions:* Michał Pecio triaged Bugzilla `#222348` and directed submission to `linux-usb`; Linux xHCI maintainer Mathias Nyman authored [`07c25043b233834ee0c407f41875161f4fea1bb6`](https://git.kernel.org/pub/scm/linux/kernel/git/gregkh/usb.git/commit/?id=07c25043b233834ee0c407f41875161f4fea1bb6) (`Reported-by: Matthew Boyle`, implementing `xhci_dma_to_trb()` lookup in `dbc_handle_xfer_event()`); Greg Kroah-Hartman reviewed `v1`, requested a `usb-testing` rebase, and merged `v2` into `usb-testing` and `usb-next`.
-  - *Remaining uncertainty:* As of 2026-12-13, `07c25043b233` is queued in `gregkh/usb.git` (`usb-testing` / `usb-next`) for `v7.5-rc1` (`Cc: stable@vger.kernel.org`) and has **not yet merged into `torvalds/linux` mainline, `-stable` releases, or distribution updates**; Bugzilla `#222348` remains `NEW`, and this showcase does not claim independent hardware re-testing of Mathias Nyman's `v2` commit.
+  - *Remaining uncertainty:* As of 2026-12-13, `07c25043b233` is queued in `gregkh/usb.git` (`usb-testing` / `usb-next`) for `v7.5-rc1` (`Cc: stable mailing list`) and has **not yet merged into `torvalds/linux` mainline, `-stable` releases, or distribution updates**; Bugzilla `#222348` remains `NEW`, and this showcase does not claim independent hardware re-testing of Mathias Nyman's `v2` commit.
 
 - **Promotion Evidence (`ci_provenance/`):**
   - *Verifiable here:* Offline Python receipt verification, digest/restart conformance checks, static AST/shell Prometheus checks, and public repository CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
@@ -157,7 +157,7 @@ python3 -m venv .venv
 When updating dependency constraints in [`pyproject.toml`](pyproject.toml) or refreshing pinned versions in [`requirements-ci.txt`](requirements-ci.txt):
 
 ```bash
-uv pip compile pyproject.toml --extra dev --universal --generate-hashes -o requirements-ci.txt
+uv pip compile --upgrade pyproject.toml --extra dev --universal --generate-hashes -o requirements-ci.txt
 ```
 
 Re-run the full clean-venv verification (`ruff check .`, `pytest -q`, `python .github/scripts/opsec_hygiene_check.py`, and `gitleaks` if installed) after any refresh.
