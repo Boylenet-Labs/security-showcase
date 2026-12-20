@@ -38,5 +38,5 @@
       "resource_type": "other"
     }
   ],
-  "notes": "Zenodo archival metadata for Boylenet-Labs/security-showcase release v1.0.1 (transferred and renamed from mcboyle/boylenet-security-showcase; post v1.0.0 tag a623971f857b9549fddb4e08c7fbf45fbe649237 and PR #6 repository maturity pack from e8d893a4df8956f3196fca4e042395cb2f63cfec). Contains no JSON benchmark receipts. Note: pyproject.toml carries 1.0.0."
+  "notes": "Zenodo archival metadata for Boylenet-Labs/security-showcase release v1.0.1 (previously hosted under the author's personal account prior to transfer to Boylenet-Labs/security-showcase; post v1.0.0 tag a623971f857b9549fddb4e08c7fbf45fbe649237 and PR #6 repository maturity pack from e8d893a4df8956f3196fca4e042395cb2f63cfec). Contains no JSON benchmark receipts. Note: pyproject.toml carries 1.0.0."
 }

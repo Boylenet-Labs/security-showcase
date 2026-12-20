@@ -34,7 +34,7 @@ def test_positive_control_quadratic_redos_shape_is_rejected(monkeypatch):
 
 
 def test_positive_control_real_catastrophic_regex_is_rejected():
-    evil = re.compile(r"^(a+)+$")
+    evil = re.compile(r"^(a+)+$")  # Intentional ReDoS positive control for assert_linear_cpu()
 
     def slow_match(text: str) -> bool:
         return evil.match(text) is not None

@@ -1,6 +1,8 @@
 """Unit tests for security_controls.route_header_audit."""
 from __future__ import annotations
 
+import hashlib
+import hmac
 import re
 
 import pytest
@@ -581,6 +583,30 @@ def test_rule_116_cookie_and_sensitive_headers_redacted_to_hash8() -> None:
     assert header_map["x-api-key"] == redact_hash8(canary_apikey)
     assert header_map["cookie"] == redact_hash8(canary_req_cookie)
     assert all(expected_cookie_tag in f.message for f in report.findings if f.header == "set-cookie")
+
+
+def test_redact_hash8_uses_keyed_hmac_sha256() -> None:
+    sample = "synthetic-session-token-for-hmac-test"
+    tag_a = redact_hash8(sample)
+    tag_b = redact_hash8(sample)
+    assert re.fullmatch(r"hash8:[0-9a-f]{8}", tag_a)
+    assert tag_a == tag_b
+
+    bare_sha256 = "hash8:" + hashlib.sha256(sample.encode("utf-8")).hexdigest()[:8]
+    assert tag_a != bare_sha256
+
+    key_1 = b"synthetic-key-one-0001"
+    key_2 = b"synthetic-key-two-0002"
+    expected_k1 = (
+        "hash8:"
+        + hmac.new(key_1, sample.encode("utf-8"), hashlib.sha256).hexdigest()[:8]
+    )
+    assert redact_hash8(sample, key=key_1) == expected_k1
+    assert redact_hash8(sample, key_1) == expected_k1
+    assert redact_hash8(sample, key=key_2) != expected_k1
+
+    with pytest.raises(ValueError, match="non-empty"):
+        redact_hash8(sample, key=b"")
 
 
 def test_score_route_posture_deterministic_clamped_and_fail_closed() -> None:
