@@ -17,6 +17,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ALLOWED_IPV4_NETS = (
@@ -59,8 +60,58 @@ def _is_allowed_ip(addr_str: str) -> bool:
     try:
         addr = ipaddress.ip_address(addr_str)
     except ValueError:
-        return True
+        return False
     return any(addr in net for net in ALLOWED_IPV4_NETS)
+
+
+def _scan_line_patterns(line: str) -> list[str]:
+    hits: list[str] = []
+    for match in IPV4_CANDIDATE_RE.finditer(line):
+        ip = match.group(0)
+        if not _is_allowed_ip(ip):
+            hits.append(f"disallowed-ipv4:{ip}")
+    for rule_name, rx in FORBIDDEN_PATTERNS:
+        if rx.search(line):
+            hits.append(rule_name)
+    return hits
+
+
+def run_self_test() -> list[str]:
+    """Verify every OPSEC detector fires on synthetic positive controls and stays quiet on clean lines."""
+    errors: list[str] = []
+    a, b, c, d = 10, 42, 0, 9
+    samples: tuple[tuple[str, str], ...] = (
+        ("disallowed-ipv4", f"addr={a}.{b}.{c}.{d}"),
+        ("disallowed-ipv4", f"addr={a}.{0}.{0}.0{1}"),
+        ("host-home-path", "/" + "ho" + "me/demo/work"),
+        ("internal-local-domain", "build." + "loc" + "al"),
+        ("personal-email-domain", "user" + "@" + "pm" + ".me"),
+        ("private-key-header", "-----BEGIN " + "OPENSSH PRIVATE " + "KEY-----"),
+        ("ssh-public-key", "ssh-" + "ed25519 " + ("A" * 24)),
+        ("token-prefix", "gh" + "p_" + ("A1b2C3d4" * 4)),
+    )
+    for expected, sample in samples:
+        hits = _scan_line_patterns(sample)
+        if not any(h.startswith(expected) for h in hits):
+            errors.append(f"positive control FAILED for {expected}: got {hits}")
+
+    clean_lines: tuple[str, ...] = (
+        "RFC 5737: 192.0.2.1 198.51.100.2 203.0.113.3 127.0.0.1",
+        "Author: Matthew Boyle <132790785+mcboyle@users.noreply.github.com>",
+    )
+    for clean in clean_lines:
+        hits = _scan_line_patterns(clean)
+        if hits:
+            errors.append(f"negative control FALSE POSITIVE on {clean!r}: {hits}")
+
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        (tmp / "abs_link").symlink_to("/etc/hosts")
+        sym_hits = scan_repository(tmp)
+        if not any("absolute symlink" in h for h in sym_hits):
+            errors.append(f"positive control FAILED for absolute symlink: got {sym_hits}")
+
+    return errors
 
 
 def iter_repo_paths(root: Path) -> list[Path]:
@@ -161,7 +212,27 @@ def scan_repository(root: Path) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    root = Path(argv[0]).resolve() if argv else Path(__file__).resolve().parents[2]
+    args = list(sys.argv[1:] if argv is None else argv)
+    self_test_only = False
+    if "--self-test" in args:
+        st_errors = run_self_test()
+        if st_errors:
+            for item in st_errors:
+                print(f"OPSEC-SELFTEST-FAIL: {item}", file=sys.stderr)
+            return 1
+        print("OPSEC-SELFTEST-PASS: 9 positive controls, 2 clean controls")
+        args = [a for a in args if a != "--self-test"]
+        self_test_only = not args
+    if self_test_only:
+        return 0
+    if not argv and "--self-test" not in (sys.argv[1:] if argv is None else argv):
+        st_errors = run_self_test()
+        if st_errors:
+            for item in st_errors:
+                print(f"OPSEC-SELFTEST-FAIL: {item}", file=sys.stderr)
+            return 1
+
+    root = Path(args[0]).resolve() if args else Path(__file__).resolve().parents[2]
     findings = scan_repository(root)
     if findings:
         for item in findings:
