@@ -1,0 +1,42 @@
+{
+  "title": "Boylenet Security Engineering Showcase: Runtime DLP, AppArmor/bubblewrap Containment, CI Provenance Gates, and xHCI DbC RCA",
+  "upload_type": "software",
+  "publication_date": "2026-12-20",
+  "version": "1.0.1",
+  "access_right": "open",
+  "license": "mit",
+  "creators": [
+    {
+      "name": "Boyle, Matthew",
+      "affiliation": "Boylenet Labs"
+    }
+  ],
+  "description": "Curated public extract of defensive security controls (lock-free literal DLP scrubbing, ReDoS thread-CPU scaling verification, SSRF/URL credential boundary guard, AES-256-GCM/scrypt vault envelope, HMAC webhook DLQ, AIMD rate adapter, unverified JWT expiry telemetry, and credential-free backup alert policy), narrow AppArmor 4.0 and bubblewrap containment policies, SHA-bound CI supply-chain provenance gates (promotion receipts, container digest conformance, static AST + Prometheus 0.0.4 guard), and the Linux kernel xhci_dbc 254-TRB transfer-ring stall root-cause analysis (Bugzilla #222348). Release v1.0.1 is a post-v1.0.0 documentation, cross-link, and verification polish release backed by 579 pytest tests under filterwarnings=error, hash-pinned requirements-ci.txt, Node 24 GitHub Actions pins, and SHA-256-verified gitleaks v8.30.1 scanning.",
+  "keywords": [
+    "security engineering",
+    "DLP",
+    "supply-chain security",
+    "sandboxing",
+    "AppArmor",
+    "bubblewrap",
+    "CI/CD provenance",
+    "gitleaks",
+    "xhci_dbc",
+    "Boylenet Labs"
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "https://github.com/Boylenet-Labs/security-showcase",
+      "relation": "isSupplementTo",
+      "scheme": "url",
+      "resource_type": "software"
+    },
+    {
+      "identifier": "https://bugzilla.kernel.org/show_bug.cgi?id=222348",
+      "relation": "references",
+      "scheme": "url",
+      "resource_type": "other"
+    }
+  ],
+  "notes": "Zenodo archival metadata for Boylenet-Labs/security-showcase release v1.0.1 (transferred and renamed from mcboyle/boylenet-security-showcase; post v1.0.0 tag a623971f857b9549fddb4e08c7fbf45fbe649237 and PR #6 repository maturity pack from e8d893a4df8956f3196fca4e042395cb2f63cfec). Contains no JSON benchmark receipts. Note: pyproject.toml carries 1.0.0."
+}
