@@ -1,6 +1,7 @@
 # Boylenet Security Engineering Showcase
 
 [![CI](https://github.com/mcboyle/boylenet-security-showcase/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mcboyle/boylenet-security-showcase/actions/workflows/ci.yml?query=branch%3Amain)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 Curated public extract of security controls, host/sandbox containment policies, CI supply-chain provenance gates, and a Linux kernel `xhci_dbc` root-cause investigation. See [`.github/workflows/ci.yml`](.github/workflows/ci.yml) for live GitHub Actions status on `main` (verified from baseline revision [`dcf979f6`](https://github.com/mcboyle/boylenet-security-showcase/tree/dcf979f67180ca85289eb27f7c1fb9a794cc6b0f)) and [`ARCHITECTURE.md`](ARCHITECTURE.md) for how these modules fit into a defense-in-depth topology.
 
@@ -181,6 +182,13 @@ This security showcase is part of a four-repository public Boylenet engineering 
 *Recent hardening themes across the private integration repos informing future extracts:* AST-based `safe_eval` replacing regex/eval expression parsers, Chrome MV3 extension origin-pinning and host-permission tightening, fail-closed reverse-proxy MIME/cookie boundary checks, and SMT-verified quorum/lease invariant guards.
 
 ---
+
+## Documentation & Governance
+
+- [Quick Start](docs/QUICKSTART.md)
+- [Hardware Compatibility](docs/HARDWARE_COMPATIBILITY.md)
+- [Changelog](CHANGELOG.md) · [Citation](CITATION.cff)
+- [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 ## License
 

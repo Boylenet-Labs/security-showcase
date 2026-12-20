@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "boylenet-security-showcase"
-version = "0.2.0"
+version = "1.0.0"
 description = "Curated security controls, containment profiles, CI supply-chain provenance gates, and Linux kernel xHCI DbC root-cause analysis"
 readme = "README.md"
 license = { text = "MIT" }
