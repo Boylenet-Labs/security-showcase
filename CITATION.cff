@@ -1,5 +1,5 @@
 # Citation File Format (CFF) 1.2.0
-# After organization transfer, update repository-code and url to https://github.com/Boylenet-Labs/boylenet-security-showcase
+# Canonical repository URLs point to https://github.com/Boylenet-Labs/security-showcase
 cff-version: 1.2.0
 title: "Boylenet Security Engineering Showcase"
 message: "If you use Boylenet Security Engineering Showcase in research, benchmarks, or engineering work, please cite it using the metadata below."
@@ -8,8 +8,8 @@ authors:
   - family-names: Boyle
     given-names: Matthew
     affiliation: "Boylenet Labs"
-repository-code: "https://github.com/mcboyle/boylenet-security-showcase"
-url: "https://github.com/mcboyle/boylenet-security-showcase"
+repository-code: "https://github.com/Boylenet-Labs/security-showcase"
+url: "https://github.com/Boylenet-Labs/security-showcase"
 abstract: "Curated public extract of runtime security controls, host and sandbox containment policies (AppArmor/bubblewrap), CI supply-chain provenance gates, and Linux kernel xHCI DbC root-cause analysis."
 keywords:
   - security-engineering
@@ -22,5 +22,5 @@ keywords:
   - gitleaks
   - xhci-dbc
 license: MIT
-version: "1.0.0"
-date-released: "2026-12-13"
+version: "1.0.1"
+date-released: "2026-12-20"

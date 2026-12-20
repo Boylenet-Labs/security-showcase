@@ -10,8 +10,8 @@ Hash-pinned, zero-hardware reproducible verification for Python `>= 3.12`.
 ## 1. Clone & Install Hash-Pinned Verification Environment
 
 ```bash
-git clone https://github.com/mcboyle/boylenet-security-showcase.git
-cd boylenet-security-showcase
+git clone https://github.com/Boylenet-Labs/security-showcase.git
+cd security-showcase
 python3 -m venv .venv
 .venv/bin/python -m pip install --disable-pip-version-check --require-hashes -r requirements-ci.txt
 ```

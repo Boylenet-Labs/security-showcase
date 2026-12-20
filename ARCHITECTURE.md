@@ -1,6 +1,6 @@
 # Defense-in-Depth Security Architecture
 
-This document explains how the curated modules in `mcboyle/boylenet-security-showcase` fit into a layered defense-in-depth topology (depicted with RFC 5737 documentation prefixes).
+This document explains how the curated modules in `Boylenet-Labs/security-showcase` fit into a layered defense-in-depth topology (depicted with RFC 5737 documentation prefixes).
 
 > **Verification & Scope Boundary:** Network edge appliances (zone firewall, Suricata IDS, DNSSEC/DoT, 802.1X EAP-TLS), live kernel `apparmor_parser`/`bwrap` enforcement, and private CI merge infrastructure reside **outside** this public repository and are shown as architectural context only. Every module and profile linked in the sections below is shipped in this repository and verified offline via `ruff`, `pytest`, `opsec_hygiene_check.py`, and `gitleaks`.
 

@@ -1,9 +1,9 @@
 # Boylenet Security Engineering Showcase
 
-[![CI](https://github.com/mcboyle/boylenet-security-showcase/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mcboyle/boylenet-security-showcase/actions/workflows/ci.yml?query=branch%3Amain)
+[![CI](https://github.com/Boylenet-Labs/security-showcase/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Boylenet-Labs/security-showcase/actions/workflows/ci.yml?query=branch%3Amain)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Curated public extract of security controls, host/sandbox containment policies, CI supply-chain provenance gates, and a Linux kernel `xhci_dbc` root-cause investigation. See [`.github/workflows/ci.yml`](.github/workflows/ci.yml) for live GitHub Actions status on `main` (verified from baseline revision [`dcf979f6`](https://github.com/mcboyle/boylenet-security-showcase/tree/dcf979f67180ca85289eb27f7c1fb9a794cc6b0f)) and [`ARCHITECTURE.md`](ARCHITECTURE.md) for how these modules fit into a defense-in-depth topology.
+Curated public extract of security controls, host/sandbox containment policies, CI supply-chain provenance gates, and a Linux kernel `xhci_dbc` root-cause investigation. See [`.github/workflows/ci.yml`](.github/workflows/ci.yml) for live GitHub Actions status on `main` (verified from baseline revision [`dcf979f6`](https://github.com/Boylenet-Labs/security-showcase/tree/dcf979f67180ca85289eb27f7c1fb9a794cc6b0f)) and [`ARCHITECTURE.md`](ARCHITECTURE.md) for how these modules fit into a defense-in-depth topology.
 
 ---
 
@@ -175,9 +175,9 @@ This security showcase is part of a four-repository public Boylenet engineering 
 
 | Repository | Focus | Verification Highlights |
 |---|---|---|
-| **[`mcboyle/boylenet-turing`](https://github.com/mcboyle/boylenet-turing)** | Turing (`sm_75`) CUDA Tensor Core kernels (`qsa_sm75_tc`), 25GbE `RoCEv2` KV-slab transport (`MAGKV01\0`), Humming `W4A4` precision ladder, and honest `NO-GO` roofline proofs | `52.12x` vs Triton 3.6 scalar-FMA (`qsa_sm75_tc`), `155.86 TOPS` `W4A4` on RTX 2080 Ti / `48.16 TOPS` on T4, `39.4x` RoCEv2 K4V4 vs TCP FP16 (`SHA-256` verified), `5` upstream `sm_75` forks |
-| **[`mcboyle/boylenet-usbc-net`](https://github.com/mcboyle/boylenet-usbc-net)** | High-throughput Linux `xHCI` Debug Capability (DbC) USB-C host/target networking drivers, XDP transit forwarding, DMA/NAPI/GRO tuning, and 2-node bringup (extends `kernel_rca/` above) | `4.379 Gbps` bidirectional / `3.29 Gbps` 4-hop ECMP / `65 us` 1-hop min RTT on Arrow Lake xHCI + DA310; `7.0.0` kernel `-Wall -Wextra -Werror` builds & `283` pytest/C-harness tests |
-| **[`mcboyle/boylenet-multipath`](https://github.com/mcboyle/boylenet-multipath)** | Asymmetric USB-C + Ethernet multipath MPTCP scheduler (`usbc_blest`), eBPF transparent cgroup-v2 TCP→MPTCP upgrader, FRR OSPF/BFD templates, and `netns` harness | `7.0.0` kernel `-Wall -Werror` module & `clang -target bpf` builds, `162` pytest tests, RFC 5737 sanitized topology templates |
+| **[`Boylenet-Labs/turing`](https://github.com/Boylenet-Labs/turing)** | Turing (`sm_75`) CUDA Tensor Core kernels (`qsa_sm75_tc`), 25GbE `RoCEv2` KV-slab transport (`MAGKV01\0`), Humming `W4A4` precision ladder, and honest `NO-GO` roofline proofs | `52.12x` vs Triton 3.6 scalar-FMA (`qsa_sm75_tc`), `155.86 TOPS` `W4A4` on RTX 2080 Ti / `48.16 TOPS` on T4, `39.4x` RoCEv2 K4V4 vs TCP FP16 (`SHA-256` verified), `5` upstream `sm_75` forks |
+| **[`Boylenet-Labs/usbc-net`](https://github.com/Boylenet-Labs/usbc-net)** | High-throughput Linux `xHCI` Debug Capability (DbC) USB-C host/target networking drivers, XDP transit forwarding, DMA/NAPI/GRO tuning, and 2-node bringup (extends `kernel_rca/` above) | `4.379 Gbps` bidirectional / `3.29 Gbps` 4-hop ECMP / `65 us` 1-hop min RTT on Arrow Lake xHCI + DA310; `7.0.0` kernel `-Wall -Wextra -Werror` builds & `283` pytest/C-harness tests |
+| **[`Boylenet-Labs/multipath`](https://github.com/Boylenet-Labs/multipath)** | Asymmetric USB-C + Ethernet multipath MPTCP scheduler (`usbc_blest`), eBPF transparent cgroup-v2 TCP→MPTCP upgrader, FRR OSPF/BFD templates, and `netns` harness | `7.0.0` kernel `-Wall -Werror` module & `clang -target bpf` builds, `162` pytest tests, RFC 5737 sanitized topology templates |
 
 *Recent hardening themes across the private integration repos informing future extracts:* AST-based `safe_eval` replacing regex/eval expression parsers, Chrome MV3 extension origin-pinning and host-permission tightening, fail-closed reverse-proxy MIME/cookie boundary checks, and SMT-verified quorum/lease invariant guards.
 

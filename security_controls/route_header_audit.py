@@ -32,7 +32,9 @@ from __future__ import annotations
 
 import ast
 import hashlib
+import hmac
 import re
+import secrets
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
@@ -158,10 +160,24 @@ class CspParseError(ValueError):
     """A CSP or Permissions-Policy value that cannot be parsed unambiguously."""
 
 
-def redact_hash8(value: object) -> str:
-    """Deterministic redaction: ``hash8:`` + first 8 hex of SHA-256(value)."""
+# Per-process CSPRNG key for truncated HMAC-SHA256 redaction tags.
+_REDACTION_HMAC_KEY: bytes = secrets.token_bytes(32)
+
+
+def redact_hash8(value: object, key: bytes | None = None) -> str:
+    """Keyed redaction: ``hash8:`` + first 8 hex of HMAC-SHA256(key, value).
+
+    Defaults to a per-process CSPRNG key so tags stay consistent within a
+    process without enabling unkeyed offline dictionary correlation; callers
+    requiring cross-process stability may supply an explicit secret ``key``.
+    """
+    mac_key = _REDACTION_HMAC_KEY if key is None else key
+    if not mac_key:
+        raise ValueError("redaction HMAC key must be non-empty")
     text = value if isinstance(value, str) else repr(value)
-    digest = hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
+    digest = hmac.new(
+        mac_key, text.encode("utf-8", "surrogatepass"), hashlib.sha256
+    ).hexdigest()
     return "hash8:" + digest[:8]
 
 

@@ -31,5 +31,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Upgraded GitHub Actions to SHA-pinned Node 24 releases and added SHA256-verified `gitleaks v8.30.1` scanning across both working tree and full git history (PR #3, `dcf979f`).
 
-[Unreleased]: https://github.com/mcboyle/boylenet-security-showcase/compare/v1.0.0...HEAD
-[1.0.0]: https://github.com/mcboyle/boylenet-security-showcase/releases/tag/v1.0.0
+[Unreleased]: https://github.com/Boylenet-Labs/security-showcase/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/Boylenet-Labs/security-showcase/releases/tag/v1.0.0
