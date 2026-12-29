@@ -32,7 +32,7 @@ python3 -m venv .venv
      ```
 
 2. **Narrow AppArmor Userns Containment & `bwrap` Policy Auditor (`containment/`)**
-   - **Engineering decision:** Keep `kernel.apparmor_restrict_unprivileged_userns=1` enforced host-wide and grant `userns` only to a narrow `/usr/bin/bwrap` profile denying `/etc/shadow`, `~/.ssh`, `~/.gnupg`, `~/.aws`, and vault files, enforcing fail-closed profile-mutant detection and `--unshare-all`/`--clearenv`/symlink refusal in Python.
+   - **Engineering decision:** Keep `kernel.apparmor_restrict_unprivileged_userns=1` enforced host-wide and grant `userns` only to a narrow `/usr/bin/bwrap` reference template denying `/etc/shadow`, `~/.ssh`, `~/.gnupg`, `~/.aws`, and vault files (non-executable `rwkl` scratch dirs), enforcing fail-closed profile-mutant detection (including bare-`x` rejection) and `--unshare-all`/`--clearenv`/symlink refusal in Python. Reference template; syntax-verified with `apparmor_parser` in CI; not loaded into kernel on hosted CI runners.
    - **Evidence:** [`containment/apparmor-sandbox.profile`](containment/apparmor-sandbox.profile), [`containment/bwrap_sandbox.py`](containment/bwrap_sandbox.py), and [`containment/tests/test_bwrap_sandbox.py`](containment/tests/test_bwrap_sandbox.py).
    - **Verify:**
      ```bash
@@ -76,7 +76,7 @@ Matthew Boyle directs the work, reviews it and is responsible for the results. A
 
 - **Public Control Tests (`security_controls/` & `containment/`):**
   - *Verifiable here:* Deterministic unit tests, negative controls, thread-safety tests, `assert_linear_cpu` ReDoS scaling tests, AppArmor profile mutation tests, and `bwrap` argv validation using synthetic data, RFC 5737 documentation IPs, and `.invalid` domains.
-  - *AI assistance & scope limits:* AI tools assisted with authoring modules and negative-control test suites under human threat-model review; tests run purely in user-space Python without invoking live `apparmor_parser`, `bwrap` user-namespace syscalls, live DNS/HTTP egress, or external KMS/HSM backends.
+  - *AI assistance & scope limits:* AI tools assisted with authoring modules and negative-control test suites under human threat-model review; `containment/apparmor-sandbox.profile` is a reference template, syntax-verified with `apparmor_parser` in CI and not loaded into kernel on hosted CI runners. Tests otherwise run purely in user-space Python without invoking live `bwrap` user-namespace syscalls, live DNS/HTTP egress, or external KMS/HSM backends.
 
 ---
 
@@ -122,7 +122,7 @@ Matthew Boyle directs the work, reviews it and is responsible for the results. A
 
 | Artifact | Threat Model & Key Invariants | Tests |
 |---|---|---|
-| [`apparmor-sandbox.profile`](containment/apparmor-sandbox.profile) | **AppArmor 4.0 narrow confinement profile for `/usr/bin/bwrap`.** Designed to keep `kernel.apparmor_restrict_unprivileged_userns=1` enabled host-wide while confining `bwrap` with read-only OS trees, ephemeral scratch dirs, and explicit `deny` rules for `/etc/shadow`, `~/.ssh`, `~/.gnupg`, `~/.aws`, and vault files. | [`test_bwrap_sandbox.py`](containment/tests/test_bwrap_sandbox.py) |
+| [`apparmor-sandbox.profile`](containment/apparmor-sandbox.profile) | **Reference template; syntax-verified with `apparmor_parser` in CI; not loaded into kernel on hosted CI runners.** AppArmor 4.0 narrow confinement template for `/usr/bin/bwrap` keeping `kernel.apparmor_restrict_unprivileged_userns=1` enabled host-wide, with read-only OS trees, non-executable (`W^X`, `rwkl`) ephemeral scratch dirs, and explicit `deny` rules for `/etc/shadow`, `~/.ssh`, `~/.gnupg`, `~/.aws`, and vault files. | [`test_bwrap_sandbox.py`](containment/tests/test_bwrap_sandbox.py) |
 | [`bwrap_sandbox.py`](containment/bwrap_sandbox.py) | **Hardened `bubblewrap` command builder & profile/command policy auditor.** Enforces `--unshare-all`, `--die-with-parent`, `--new-session`, `--clearenv`, `--ro-bind` rootfs subtrees, `--` flag separation, symlink/traversal refusal, and sensitive host-path deny-lists; fails closed on profile or argv policy drift. | [`test_bwrap_sandbox.py`](containment/tests/test_bwrap_sandbox.py) |
 
 ---
@@ -169,7 +169,7 @@ Re-run the full clean-venv verification (`ruff check .`, `pytest -q`, `python .g
 
 ### Continuous Integration
 
-In [`.github/workflows/ci.yml`](.github/workflows/ci.yml), every push and pull request targeting `main` runs on GitHub-hosted `ubuntu-latest` (Python 3.12), installs the hash-verified environment from [`requirements-ci.txt`](requirements-ci.txt), and executes `ruff check .`, `pytest -q` (with `filterwarnings = ["error"]`), the OPSEC/symlink/commit-metadata hygiene gate, and SHA-256-verified `gitleaks` (`--redact=100`) scans over both the working tree and git history.
+In [`.github/workflows/ci.yml`](.github/workflows/ci.yml), every push and pull request targeting `main` runs on GitHub-hosted `ubuntu-latest` (Python 3.12), installs the hash-verified environment from [`requirements-ci.txt`](requirements-ci.txt), and executes `ruff check .`, non-loading `apparmor_parser -Q -K -S` syntax validation (plus a bare-`x` negative control), `pytest -q` (with `filterwarnings = ["error"]`), the OPSEC/symlink/commit-metadata hygiene gate, and SHA-256-verified `gitleaks` (`--redact=100`) scans over both the working tree and git history.
 
 ---
 
@@ -189,6 +189,7 @@ Overview: [engineering portfolio](https://boylenet-labs.github.io/portfolio.html
 
 ## Documentation & Governance
 
+- [Worked-Example Assurance Case (NIST SP 800-53 Rev 5 & POA&M)](docs/ASSURANCE_CASE_WORKED_EXAMPLE.md)
 - [Quick Start](docs/QUICKSTART.md)
 - [Hardware Compatibility](docs/HARDWARE_COMPATIBILITY.md)
 - [Changelog](CHANGELOG.md) · [Citation](CITATION.cff)

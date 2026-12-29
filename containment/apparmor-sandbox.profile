@@ -1,6 +1,8 @@
-# Narrow AppArmor 4.0 confinement template for bubblewrap sandboxes.
+# Reference template for narrow AppArmor 4.0 confinement of bubblewrap sandboxes.
 # Keeps kernel.apparmor_restrict_unprivileged_userns=1 enabled host-wide
 # so non-bwrap binaries remain blocked from creating unprivileged userns.
+# Syntax-verified with apparmor_parser in CI; not loaded into kernel on hosted
+# CI runners and not yet runtime-tested with live bwrap invocation.
 
 abi <abi/4.0>,
 include <tunables/global>
@@ -19,9 +21,9 @@ profile bwrap /usr/bin/bwrap flags=(enforce) {
   /etc/ld.so.cache r,
   /etc/ssl/certs/** r,
 
-  # Ephemeral sandbox scratch workspace
-  /tmp/sandbox-** rwklx,
-  /dev/shm/sandbox-** rwklx,
+  # Ephemeral sandbox scratch workspace (non-executable, W^X)
+  /tmp/sandbox-** rwkl,
+  /dev/shm/sandbox-** rwkl,
 
   # Explicitly deny sensitive host credential & privilege files
   deny /etc/shadow rwlx,

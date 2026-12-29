@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -44,6 +46,90 @@ def test_shipped_apparmor_profile_passes_policy_audit():
 def test_apparmor_profile_mutants_fail_closed(mutator):
     text = PROFILE_PATH.read_text(encoding="utf-8")
     assert bs.audit_apparmor_profile(mutator(text)) != []
+
+
+@pytest.mark.parametrize(
+    "bad_rule",
+    [
+        "  /tmp/sandbox-** rwklx,\n",
+        "  /dev/shm/sandbox-** rwklx,\n",
+        "  allow /tmp/sandbox-** rx,\n",
+        '  owner "/tmp/sandbox dir/**" rwx,\n',
+        "  audit file /tmp/sandbox-** mrx,\n",
+        "  /tmp/sandbox-** x,\n",
+    ],
+    ids=[
+        "tmp-bare-rwklx",
+        "dev-shm-bare-rwklx",
+        "allow-bare-rx",
+        "owner-quoted-bare-rwx",
+        "audit-file-bare-mrx",
+        "bare-x-only",
+    ],
+)
+def test_apparmor_linter_rejects_bare_x_on_allow_rules(bad_rule: str):
+    """Rule 7 negative control: bare 'x' without an exec qualifier must fail."""
+    text = PROFILE_PATH.read_text(encoding="utf-8")
+    mutated = text.replace("  /tmp/sandbox-** rwkl,\n", bad_rule)
+    assert mutated != text
+    findings = bs.audit_apparmor_profile(mutated)
+    assert any("bare 'x'" in f for f in findings), findings
+
+
+@pytest.mark.parametrize(
+    "good_rule",
+    [
+        "  /tmp/sandbox-other-** rwkl,\n",
+        "  /tmp/sandbox-** rwklix,\n",
+        "  /usr/local/bin/helper mrpx,\n",
+        "  /usr/local/bin/helper2 mrPx,\n",
+        "  audit deny /tmp/sandbox-secret rwlx,\n",
+    ],
+    ids=[
+        "wx-no-exec",
+        "qualified-ix",
+        "qualified-px",
+        "qualified-Px",
+        "audit-deny-bare-x-allowed",
+    ],
+)
+def test_apparmor_linter_accepts_non_exec_qualified_exec_and_deny_rules(good_rule: str):
+    text = PROFILE_PATH.read_text(encoding="utf-8")
+    mutated = text.replace("  /tmp/sandbox-** rwkl,\n", good_rule)
+    assert mutated != text
+    assert bs.audit_apparmor_profile(mutated) == []
+
+
+@pytest.mark.skipif(
+    shutil.which("apparmor_parser") is None,
+    reason="apparmor_parser not installed on this host",
+)
+def test_apparmor_profile_parses_with_apparmor_parser():
+    """Syntax-only check (-Q -K -S): never loads the profile into the kernel."""
+    ok = subprocess.run(
+        ["apparmor_parser", "-Q", "-K", "-S", str(PROFILE_PATH)],
+        capture_output=True,
+        text=False,
+        check=False,
+        timeout=15,
+    )
+    assert ok.returncode == 0, ok.stderr.decode("utf-8", errors="replace")
+
+    # Rule 7 negative control: bare 'x' on allow rule must be rejected by parser.
+    profile_text = PROFILE_PATH.read_text(encoding="utf-8")
+    broken_text = profile_text.replace(" rwkl,", " rwklx,", 1)
+    assert broken_text != profile_text
+    bad = subprocess.run(
+        ["apparmor_parser", "-Q", "-K", "-S"],
+        input=broken_text.encode("utf-8"),
+        capture_output=True,
+        text=False,
+        check=False,
+        timeout=15,
+    )
+    bad_stderr = bad.stderr.decode("utf-8", errors="replace")
+    assert bad.returncode != 0, "apparmor_parser unexpectedly accepted bare x mutant"
+    assert "Invalid perms" in bad_stderr or "'x'" in bad_stderr, bad_stderr
 
 
 def test_build_bwrap_command_enforces_hermetic_isolation(tmp_path: Path):
