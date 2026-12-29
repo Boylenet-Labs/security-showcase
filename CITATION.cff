@@ -24,3 +24,4 @@ keywords:
 license: MIT
 version: "1.0.1"
 date-released: "2026-12-20"
+# Zenodo DOI: pending (not yet minted); add a doi field only after Zenodo issues one.
