@@ -2,7 +2,7 @@
 
 This document explains how the curated modules in `Boylenet-Labs/security-showcase` fit into a layered defense-in-depth topology (depicted with RFC 5737 documentation prefixes).
 
-> **Verification & Scope Boundary:** Network edge appliances (zone firewall, Suricata IDS, DNSSEC/DoT, 802.1X EAP-TLS), live kernel `apparmor_parser`/`bwrap` enforcement, and private CI merge infrastructure reside **outside** this public repository and are shown as architectural context only. Every module and profile linked in the sections below is shipped in this repository and verified offline via `ruff`, `pytest`, `opsec_hygiene_check.py`, and `gitleaks`.
+> **Verification & Scope Boundary:** Network edge appliances (zone firewall, Suricata IDS, DNSSEC/DoT, 802.1X EAP-TLS), live kernel AppArmor loading / `bwrap` enforcement, and private CI merge infrastructure reside **outside** this public repository and are shown as architectural context only. Every module and profile linked in the sections below is shipped in this repository and verified offline via `ruff`, `apparmor_parser -Q -K -S` (syntax only, no kernel load), `pytest`, `opsec_hygiene_check.py`, and `gitleaks`.
 
 ---
 
@@ -56,7 +56,7 @@ flowchart TB
 - **Resilient telemetry & queuing:** [`token_lifecycle.py`](security_controls/token_lifecycle.py), [`rate_adapter.py`](security_controls/rate_adapter.py), [`webhook_dlq.py`](security_controls/webhook_dlq.py), and [`backup_alert_policy.py`](security_controls/backup_alert_policy.py) handle unverified JWT expiry telemetry (never auth), bounded per-domain `Retry-After` / AIMD pacing, digest-only HMAC-signed webhook DLQ replay, and credential-free GFS backup policy evaluation.
 
 ### 3. Workload Containment & Observability Integrity (`203.0.113.0/24`)
-- **Host/sandbox policy (`containment/`):** [`apparmor-sandbox.profile`](containment/apparmor-sandbox.profile) documents an AppArmor 4.0 `/usr/bin/bwrap` profile intended for hosts keeping `kernel.apparmor_restrict_unprivileged_userns=1` enabled, while [`bwrap_sandbox.py`](containment/bwrap_sandbox.py) validates profile invariants and hardened `--unshare-all` / `--clearenv` / `--ro-bind` command lines offline (unit tests do not invoke live `apparmor_parser` or `bwrap` syscalls).
+- **Host/sandbox policy (`containment/`):** [`apparmor-sandbox.profile`](containment/apparmor-sandbox.profile) is a reference template; syntax-verified with `apparmor_parser` in CI; not loaded into kernel on hosted CI runners. It targets hosts keeping `kernel.apparmor_restrict_unprivileged_userns=1` enabled (with non-executable `rwkl` scratch dirs). [`bwrap_sandbox.py`](containment/bwrap_sandbox.py) validates profile invariants (including rejecting bare `x` on allow rules) and hardened `--unshare-all` / `--clearenv` / `--ro-bind` command lines offline (tests do not invoke live `bwrap` syscalls).
 - **Container & metric provenance (`ci_provenance/`):** [`container_audit.py`](ci_provenance/container_audit.py) validates SHA-256 image pins and `OOMKilled`/restart signals from supplied offline JSON fixtures while recording `checks_service_availability=false`; [`prom_namespace_guard.py`](ci_provenance/prom_namespace_guard.py) statically evaluates Python ASTs and shell scripts and parses `*.prom` collector directories against Prometheus 0.0.4 exposition rules.
 
 ### 4. CI Supply-Chain Provenance & Public Verification

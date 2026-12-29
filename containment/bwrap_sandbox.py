@@ -253,6 +253,36 @@ _SYSCTL_ZERO_RE = re.compile(
 _PROFILE_HEADER_RE = re.compile(
     r"^\s*(?:profile\s+(\S+)\s+)?(/\S+)\s+(?:flags=\(([^)]*)\)\s*)?\{"
 )
+_APPARMOR_EXEC_QUALIFIERS = frozenset("ipPuUcC")
+_APPARMOR_LEADING_MODIFIER_RE = re.compile(
+    r"^(?:audit|allow|deny|owner|safe|unsafe|file|priority=[-+]?\d+)\s+"
+)
+_APPARMOR_FILE_RULE_RE = re.compile(
+    r'^(?:"[^"]+"|(?:/|@\{)[^\s,]+)\s+([rwamlkixpPuUcC]+)(?:\s+->\s+\S+)?\s*,$'
+)
+
+
+def _check_bare_exec_permission(line: str, lineno: int) -> str | None:
+    """Reject bare ``x`` on non-``deny`` AppArmor file rules."""
+    rest = line
+    while True:
+        mod = _APPARMOR_LEADING_MODIFIER_RE.match(rest)
+        if not mod:
+            break
+        if mod.group(0).strip() == "deny":
+            return None
+        rest = rest[mod.end() :]
+    m = _APPARMOR_FILE_RULE_RE.match(rest)
+    if not m:
+        return None
+    perms = m.group(1)
+    for idx, ch in enumerate(perms):
+        if ch == "x" and (idx == 0 or perms[idx - 1] not in _APPARMOR_EXEC_QUALIFIERS):
+            return (
+                f"line {lineno}: bare 'x' permission ({perms!r}) on allow rule "
+                "must be preceded by an exec qualifier (i, p, P, u, U, c, C)"
+            )
+    return None
 
 
 def audit_apparmor_profile(text: str) -> list[str]:
@@ -279,6 +309,9 @@ def audit_apparmor_profile(text: str) -> list[str]:
             has_userns = True
         if line.startswith("deny "):
             denied_rules.add(line)
+        bare_x_finding = _check_bare_exec_permission(line, lineno)
+        if bare_x_finding is not None:
+            findings.append(bare_x_finding)
         depth += line.count("{") - line.count("}")
         if depth < 0:
             findings.append(f"line {lineno}: unmatched closing brace")

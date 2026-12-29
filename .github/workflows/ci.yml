@@ -37,6 +37,19 @@ jobs:
       - name: Ruff lint
         run: ruff check .
 
+      - name: Validate AppArmor profile syntax (non-loading)
+        run: |
+          if ! command -v apparmor_parser >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends apparmor
+          fi
+          apparmor_parser --version
+          apparmor_parser -Q -K -S containment/apparmor-sandbox.profile > /dev/null
+          if sed 's/ rwkl,/ rwklx,/' containment/apparmor-sandbox.profile | apparmor_parser -Q -K -S > /dev/null 2>&1; then
+            echo "ERROR: apparmor_parser unexpectedly accepted bare x mutant" >&2
+            exit 1
+          fi
+
       - name: Pytest suite
         run: pytest -q
 
