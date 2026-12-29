@@ -3,7 +3,9 @@
 [![CI](https://github.com/Boylenet-Labs/security-showcase/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Boylenet-Labs/security-showcase/actions/workflows/ci.yml?query=branch%3Amain)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Curated public extract of security controls, host/sandbox containment policies, CI supply-chain provenance gates, and a Linux kernel `xhci_dbc` root-cause investigation. See [`.github/workflows/ci.yml`](.github/workflows/ci.yml) for live GitHub Actions status on `main` (verified from baseline revision [`dcf979f6`](https://github.com/Boylenet-Labs/security-showcase/tree/dcf979f67180ca85289eb27f7c1fb9a794cc6b0f)) and [`ARCHITECTURE.md`](ARCHITECTURE.md) for how these modules fit into a defense-in-depth topology.
+Curated public extract of security controls, host/sandbox containment policies, CI supply-chain provenance gates, and a Linux kernel `xhci_dbc` root-cause investigation. See [`.github/workflows/ci.yml`](.github/workflows/ci.yml) for live GitHub Actions status on `main` (verified baseline: [`580 passed`](https://github.com/Boylenet-Labs/security-showcase/actions/runs/50845569839) on `main` revision [`b8dcb052`](https://github.com/Boylenet-Labs/security-showcase/tree/b8dcb052be5420afc2501133786bf502964d7fb8), run of 2026-12-21) and [`ARCHITECTURE.md`](ARCHITECTURE.md) for how these modules fit into a defense-in-depth topology.
+
+Part of [Boylenet Labs](https://github.com/Boylenet-Labs) · [Matthew Boyle's engineering portfolio](https://boylenet-labs.github.io/portfolio.html)
 
 ---
 
@@ -59,11 +61,13 @@ python3 -m venv .venv
 
 To keep public claims strictly aligned with what an external reviewer can verify:
 
+Matthew Boyle directs the work, reviews it and is responsible for the results. AI tools assist with implementation, testing and documentation.
+
 - **Kernel Investigation (`kernel_rca/`):**
   - *Personal observations (Matthew Boyle):* Bare-metal Arrow Lake PCH xHCI (`0000:80:14.0`) reproduction on Ubuntu 26.04 `7.0.0-44-generic` / `7.0.0-48-generic`, paced `2 ms` isolation of the 254-TRB stall, private `dmesg`/`ftrace` tracing, [Bugzilla `#222348`](https://bugzilla.kernel.org/show_bug.cgi?id=222348) report with initial `req->trb + 1` patch attachments, and a private interim `klp_xhci_dbc` livepatch workaround (raw kernel traces and private livepatch source are not shipped in this repository).
   - *AI assistance:* AI assistants helped verify ring-wrapping arithmetic, inspect upstream kernel source paths, and draft/edit documentation; all hardware reproduction, kernel tracing, Bugzilla reporting, and mailing-list correspondence were executed and verified directly by the author.
   - *Community & maintainer contributions:* Michał Pecio triaged Bugzilla `#222348` and directed submission to `linux-usb`; Linux xHCI maintainer Mathias Nyman authored [`07c25043b233834ee0c407f41875161f4fea1bb6`](https://git.kernel.org/pub/scm/linux/kernel/git/gregkh/usb.git/commit/?id=07c25043b233834ee0c407f41875161f4fea1bb6) (`Reported-by: Matthew Boyle`, implementing `xhci_dma_to_trb()` lookup in `dbc_handle_xfer_event()`); Greg Kroah-Hartman reviewed `v1`, requested a `usb-testing` rebase, and merged `v2` into `usb-testing` and `usb-next`.
-  - *Remaining uncertainty:* As of 2026-12-13, `07c25043b233` is queued in `gregkh/usb.git` (`usb-testing` / `usb-next`) for `v7.5-rc1` (`Cc: stable mailing list`) and has **not yet merged into `torvalds/linux` mainline, `-stable` releases, or distribution updates**; Bugzilla `#222348` remains `NEW`, and this showcase does not claim independent hardware re-testing of Mathias Nyman's `v2` commit.
+  - *Status and remaining uncertainty:* As checked on 2026-12-29, [`07c25043b233`](https://github.com/torvalds/linux/commit/07c25043b233834ee0c407f41875161f4fea1bb6) is in `torvalds/linux` mainline. It is not in the `v7.4` tag, no `v7.5` tag existed, and this showcase does not claim that any stable or distribution release carries it. Bugzilla `#222348` still shows `NEW`, and this showcase does not claim independent hardware re-testing of Mathias Nyman's `v2` commit.
 
 - **Promotion Evidence (`ci_provenance/`):**
   - *Verifiable here:* Offline Python receipt verification, digest/restart conformance checks, static AST/shell Prometheus checks, and public repository CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
@@ -135,7 +139,7 @@ To keep public claims strictly aligned with what an external reviewer can verify
 
 ## 4. Linux Kernel Root-Cause Analysis (`kernel_rca/`)
 
-- **[`xhci-dbc-transfer-ring-stall.md`](kernel_rca/xhci-dbc-transfer-ring-stall.md)**: Root-cause analysis of an upstream Linux kernel `xhci_dbc` (`/dev/ttyDBC0`) regression introduced by commit [`7ee645963075651d72f8d85bee428a9b7f1f148c`](https://github.com/torvalds/linux/commit/7ee645963075651d72f8d85bee428a9b7f1f148c) (*"usb: xhci: remove legacy 'num_trbs_free' tracking"*), where missing `dep->ring->dequeue` advancement wedges bulk transmission deterministically with `-EBUSY` after **254 TRBs (`260,096 B`)**. Documents the paced reproducer, `dmesg`/`ftrace` methodology, Link-TRB ring geometry, Kernel Bugzilla [`#222348`](https://bugzilla.kernel.org/show_bug.cgi?id=222348), and Mathias Nyman's queued fix [`07c25043b233`](https://git.kernel.org/pub/scm/linux/kernel/git/gregkh/usb.git/commit/?id=07c25043b233834ee0c407f41875161f4fea1bb6) (`usb-testing` / `usb-next`, `Reported-by: Matthew Boyle`, pending mainline `torvalds/linux`).
+- **[`xhci-dbc-transfer-ring-stall.md`](kernel_rca/xhci-dbc-transfer-ring-stall.md)**: Root-cause analysis of an upstream Linux kernel `xhci_dbc` (`/dev/ttyDBC0`) regression introduced by commit [`7ee645963075651d72f8d85bee428a9b7f1f148c`](https://github.com/torvalds/linux/commit/7ee645963075651d72f8d85bee428a9b7f1f148c) (*"usb: xhci: remove legacy 'num_trbs_free' tracking"*), where missing `dep->ring->dequeue` advancement wedges bulk transmission deterministically with `-EBUSY` after **254 TRBs (`260,096 B`)**. Documents the paced reproducer, `dmesg`/`ftrace` methodology, Link-TRB ring geometry, Kernel Bugzilla [`#222348`](https://bugzilla.kernel.org/show_bug.cgi?id=222348), and Mathias Nyman's fix [`07c25043b233`](https://git.kernel.org/pub/scm/linux/kernel/git/gregkh/usb.git/commit/?id=07c25043b233834ee0c407f41875161f4fea1bb6) (`usb-testing` / `usb-next`, `Reported-by: Matthew Boyle`, [in mainline](https://github.com/torvalds/linux/commit/07c25043b233834ee0c407f41875161f4fea1bb6), not in the `v7.4` tag).
 
 ---
 
@@ -171,15 +175,15 @@ In [`.github/workflows/ci.yml`](.github/workflows/ci.yml), every push and pull r
 
 ## 5. Companion Public Boylenet Repositories
 
-This security showcase is part of a four-repository public Boylenet engineering series (each independently CI-gated with OPSEC hygiene scanning):
+Other public [Boylenet Labs](https://github.com/Boylenet-Labs) repositories. Their claims and limits are stated in each one; CI here does not verify them.
 
-| Repository | Focus | Verification Highlights |
-|---|---|---|
-| **[`Boylenet-Labs/turing`](https://github.com/Boylenet-Labs/turing)** | Turing (`sm_75`) CUDA Tensor Core kernels (`qsa_sm75_tc`), 25GbE `RoCEv2` KV-slab transport (`MAGKV01\0`), Humming `W4A4` precision ladder, and honest `NO-GO` roofline proofs | `52.12x` vs Triton 3.6 scalar-FMA (`qsa_sm75_tc`), `155.86 TOPS` `W4A4` on RTX 2080 Ti / `48.16 TOPS` on T4, `39.4x` RoCEv2 K4V4 vs TCP FP16 (`SHA-256` verified), `5` upstream `sm_75` forks |
-| **[`Boylenet-Labs/usbc-net`](https://github.com/Boylenet-Labs/usbc-net)** | High-throughput Linux `xHCI` Debug Capability (DbC) USB-C host/target networking drivers, XDP transit forwarding, DMA/NAPI/GRO tuning, and 2-node bringup (extends `kernel_rca/` above) | `4.379 Gbps` bidirectional / `3.29 Gbps` 4-hop ECMP / `65 us` 1-hop min RTT on Arrow Lake xHCI + DA310; `7.0.0` kernel `-Wall -Wextra -Werror` builds & `283` pytest/C-harness tests |
-| **[`Boylenet-Labs/multipath`](https://github.com/Boylenet-Labs/multipath)** | Asymmetric USB-C + Ethernet multipath MPTCP scheduler (`usbc_blest`), eBPF transparent cgroup-v2 TCP→MPTCP upgrader, FRR OSPF/BFD templates, and `netns` harness | `7.0.0` kernel `-Wall -Werror` module & `clang -target bpf` builds, `162` pytest tests, RFC 5737 sanitized topology templates |
+- **Networking:** [`usbc-net`](https://github.com/Boylenet-Labs/usbc-net) (host-to-host networking over USB-C; extends `kernel_rca/`) · [`multipath`](https://github.com/Boylenet-Labs/multipath) (Linux MPTCP scheduling across unequal links)
+- **AI inference and GPU:** [`turing`](https://github.com/Boylenet-Labs/turing) (inference kernels and benchmarks for NVIDIA Turing GPUs) · [`fabric`](https://github.com/Boylenet-Labs/fabric) (distributed LLM inference and KV-cache compression) · [`triad`](https://github.com/Boylenet-Labs/triad) (concurrent workloads across CPU, integrated GPU and NPU)
+- **Systems and orchestration:** [`atlas`](https://github.com/Boylenet-Labs/atlas) (hardware capability and topology profiler) · [`boylenet-ecosystem`](https://github.com/Boylenet-Labs/boylenet-ecosystem) (shared contracts and adapters; safety gates are simulation only) · [`grid`](https://github.com/Boylenet-Labs/grid) (power-aware compute admission; simulation only) · [`thermal-digital-twin`](https://github.com/Boylenet-Labs/thermal-digital-twin) (two-node RC thermal model; simulation only)
+- **Testing and research:** [`bench`](https://github.com/Boylenet-Labs/bench) (benchmark receipt validation and statistics) · [`flight-recorder`](https://github.com/Boylenet-Labs/flight-recorder) (offline telemetry timeline and incident replay) · [`frontier-50`](https://github.com/Boylenet-Labs/frontier-50) (offline research prototypes; simulation only) · [`silicon-research`](https://github.com/Boylenet-Labs/silicon-research) (GPU and CPU research bundles, including disconfirmed results) · [`publications`](https://github.com/Boylenet-Labs/publications) (research articles with receipts and verification suites)
+- **Organization:** [`showcase-kit`](https://github.com/Boylenet-Labs/showcase-kit) (ecosystem showcase and schema tour) · [`.github`](https://github.com/Boylenet-Labs/.github) (organization profile and benchmark methodology) · [`Boylenet-Labs.github.io`](https://github.com/Boylenet-Labs/Boylenet-Labs.github.io) (source of the public site)
 
-*Recent hardening themes across the private integration repos informing future extracts:* AST-based `safe_eval` replacing regex/eval expression parsers, Chrome MV3 extension origin-pinning and host-permission tightening, fail-closed reverse-proxy MIME/cookie boundary checks, and SMT-verified quorum/lease invariant guards.
+Overview: [engineering portfolio](https://boylenet-labs.github.io/portfolio.html).
 
 ---
 

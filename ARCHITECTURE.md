@@ -61,4 +61,12 @@ flowchart TB
 
 ### 4. CI Supply-Chain Provenance & Public Verification
 - **SHA-bound promotion evidence:** [`promotion_receipt.py`](ci_provenance/promotion_receipt.py) verifies offline JSON receipts binding `pr_head_sha`, `base_sha`, `integration_sha`, workflow run/attempt, and `tested_tree_sha`, separating `executed_steps` from `skipped_steps` and isolating advisory checks (such as `CodeRabbit`) from first-party required checks.
-- **Public repository CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)):** Installs pinned hash-verified dependencies from [`requirements-ci.txt`](requirements-ci.txt) on `ubuntu-latest` (Python 3.12), then runs `ruff check .`, `pytest -q` (with `filterwarnings = ["error"]`), [`.github/scripts/opsec_hygiene_check.py`](.github/scripts/opsec_hygiene_check.py), and SHA-256-verified `gitleaks` (`--redact=100`) scans on both the working tree and git history.
+- **Public repository CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)):** Installs pinned hash-verified dependencies from [`requirements-ci.txt`](requirements-ci.txt) on `ubuntu-latest` (Python 3.12), then runs `ruff check .`, `pytest -q` (with `filterwarnings = ["error"]`), [`.github/scripts/opsec_hygiene_check.py`](.github/scripts/opsec_hygiene_check.py), and SHA-256-verified `gitleaks` (`--redact=100`) scans on both the working tree and git history. Verified baseline: [`580 passed`](https://github.com/Boylenet-Labs/security-showcase/actions/runs/50845569839) on `main` at `b8dcb052`.
+
+---
+
+## Related Links & Authorship
+
+- [Boylenet Labs public repositories](https://github.com/Boylenet-Labs) · [engineering portfolio](https://boylenet-labs.github.io/portfolio.html)
+- Adjacent work: [`usbc-net`](https://github.com/Boylenet-Labs/usbc-net) (builds on the USB debug path studied in `kernel_rca/`) · [`bench`](https://github.com/Boylenet-Labs/bench) (benchmark receipt validation)
+- Matthew Boyle directs the work, reviews it and is responsible for the results. AI tools assist with implementation, testing and documentation.

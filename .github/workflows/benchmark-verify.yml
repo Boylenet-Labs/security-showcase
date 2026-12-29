@@ -28,8 +28,14 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install PyYAML for issue-form and CITATION.cff validation
-        run: python -m pip install --disable-pip-version-check pyyaml
+      - name: Install hash-pinned PyYAML for issue-form and CITATION.cff validation
+        env:
+          PYYAML_VERSION: "6.0.5"
+          # SHA-256 of the CPython 3.12 manylinux x86_64 wheel published on PyPI.
+          PYYAML_SHA256: "16aa9de7f6e3f71936a4bd131b00fe968a35c5964ae7a2af6395c69686860426"
+        run: |
+          printf 'pyyaml==%s --hash=sha256:%s\n' "${PYYAML_VERSION}" "${PYYAML_SHA256}" > "${RUNNER_TEMP}/requirements-yaml.txt"
+          python -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: -r "${RUNNER_TEMP}/requirements-yaml.txt"
 
       - name: Run verifier positive and negative control self-test
         run: python3 scripts/verify_benchmarks.py --self-test
