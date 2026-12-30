@@ -115,3 +115,4 @@ apparmor_parser -Q -K -S containment/apparmor-sandbox.profile > /dev/null
 ## Related
 
 - [`README.md`](../README.md) · [`ARCHITECTURE.md`](../ARCHITECTURE.md) · [`docs/HARDWARE_COMPATIBILITY.md`](HARDWARE_COMPATIBILITY.md) · [`SECURITY.md`](../SECURITY.md)
+- Companion site: [Engineering Portfolio](https://boylenet-labs.github.io/portfolio.html) · [Synthetic RMF ConMon (CA-7) Case Study](https://boylenet-labs.github.io/case-studies/rmf-conmon-assurance/) · [Split-Plane Release Gate Case Study](https://boylenet-labs.github.io/case-studies/release-invariants/) *(note: this repository's CI emits standard `0/1` exit codes; the companion `CA-7` design illustrates the `0/1/3/4` compliant/failure/inconclusive/integrity contract).*

@@ -3,9 +3,9 @@
 [![CI](https://github.com/Boylenet-Labs/security-showcase/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Boylenet-Labs/security-showcase/actions/workflows/ci.yml?query=branch%3Amain)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Curated public extract of security controls, host/sandbox containment policies, CI supply-chain provenance gates, and a Linux kernel `xhci_dbc` root-cause investigation. See [`.github/workflows/ci.yml`](.github/workflows/ci.yml) for live GitHub Actions status on `main` (verified baseline: [`580 passed`](https://github.com/Boylenet-Labs/security-showcase/actions/runs/50845569839) on `main` revision [`b8dcb052`](https://github.com/Boylenet-Labs/security-showcase/tree/b8dcb052be5420afc2501133786bf502964d7fb8), run of 2026-12-21) and [`ARCHITECTURE.md`](ARCHITECTURE.md) for how these modules fit into a defense-in-depth topology.
+Curated public extract of security controls, host/sandbox containment policies, CI supply-chain provenance gates, and a Linux kernel `xhci_dbc` root-cause investigation. See [`.github/workflows/ci.yml`](.github/workflows/ci.yml) for live GitHub Actions status on `main` (release `v1.0.1`; verified `main` [`17b94ed0`](https://github.com/Boylenet-Labs/security-showcase/tree/17b94ed04051216b2040dd0e0a1daa0095c29b20): [`592 passed`](https://github.com/Boylenet-Labs/security-showcase/actions/runs/52633587233) in CI, `verify-benchmarks` run [`52633587100`](https://github.com/Boylenet-Labs/security-showcase/actions/runs/52633587100)) and [`ARCHITECTURE.md`](ARCHITECTURE.md) for how these modules fit into a defense-in-depth topology.
 
-Part of [Boylenet Labs](https://github.com/Boylenet-Labs) · [Matthew Boyle's engineering portfolio](https://boylenet-labs.github.io/portfolio.html)
+Part of [Boylenet Labs](https://github.com/Boylenet-Labs) · [Engineering portfolio](https://boylenet-labs.github.io/portfolio.html) · [Project page](https://boylenet-labs.github.io/projects/security-showcase.html) · [Engineering case studies](https://boylenet-labs.github.io/case-studies/index.html) · [Synthetic RMF ConMon case study](https://boylenet-labs.github.io/case-studies/rmf-conmon-assurance/)
 
 ---
 
@@ -183,13 +183,30 @@ Other public [Boylenet Labs](https://github.com/Boylenet-Labs) repositories. The
 - **Testing and research:** [`bench`](https://github.com/Boylenet-Labs/bench) (benchmark receipt validation and statistics) · [`flight-recorder`](https://github.com/Boylenet-Labs/flight-recorder) (offline telemetry timeline and incident replay) · [`frontier-50`](https://github.com/Boylenet-Labs/frontier-50) (offline research prototypes; simulation only) · [`silicon-research`](https://github.com/Boylenet-Labs/silicon-research) (GPU and CPU research bundles, including disconfirmed results) · [`publications`](https://github.com/Boylenet-Labs/publications) (research articles with receipts and verification suites)
 - **Organization:** [`showcase-kit`](https://github.com/Boylenet-Labs/showcase-kit) (ecosystem showcase and schema tour) · [`.github`](https://github.com/Boylenet-Labs/.github) (organization profile and benchmark methodology) · [`Boylenet-Labs.github.io`](https://github.com/Boylenet-Labs/Boylenet-Labs.github.io) (source of the public site)
 
-Overview: [engineering portfolio](https://boylenet-labs.github.io/portfolio.html).
+Overview: [engineering portfolio](https://boylenet-labs.github.io/portfolio.html) · [project page](https://boylenet-labs.github.io/projects/security-showcase.html) · [engineering case studies (9)](https://boylenet-labs.github.io/case-studies/index.html).
+
+---
+
+## Unified Threat Matrix & NIST SP 800-53 Rev. 5 Quick Mapping
+
+Summary mapping of shipped defensive modules only (for the full control table, open gaps `POAM-001`..`POAM-004`, and continuous-monitoring table, see [`docs/ASSURANCE_CASE_WORKED_EXAMPLE.md`](docs/ASSURANCE_CASE_WORKED_EXAMPLE.md); this mapping is an illustrative engineering reference, **not** an ATO or compliance certification):
+
+| Threat Scenario | Primary Control Response | NIST SP 800-53 Rev. 5 | Repository Evidence & Boundary |
+|---|---|---|---|
+| **SSRF / DNS rebinding / URL secret leaks** | Canonicalize before policy check, block obfuscated/private literals, pin vetted IPs, redact `userinfo@` & sensitive query params | `SC-7`, `SI-10`, `SI-11` | [`url_secret_boundary.py`](security_controls/url_secret_boundary.py) (offline unit tests with mocked DNS; no live egress) |
+| **Secret exposure in logs or ReDoS stalls** | Longest-first multi-encoding DLP scrubbing, `hash8` redaction, `time.thread_time()` linear CPU assertions, `gitleaks --redact=100` | `AU-9`, `SI-11`, `SA-11` | [`secret_dlp_registry.py`](security_controls/secret_dlp_registry.py), [`redaction_timing.py`](security_controls/redaction_timing.py), [`.github/scripts/opsec_hygiene_check.py`](.github/scripts/opsec_hygiene_check.py) |
+| **Privilege / sandbox escape or mutant policy** | Narrow AppArmor `userns` template (`W^X` scratch, bare-`x` mutant rejected), `--unshare-all`/`--clearenv` `bwrap` auditor | `AC-6`, `CM-7`, `SC-39` | [`containment/apparmor-sandbox.profile`](containment/apparmor-sandbox.profile), [`containment/bwrap_sandbox.py`](containment/bwrap_sandbox.py) (syntax-verified in CI; **not kernel-loaded**) |
+| **Skipped tests or forged promotion receipts** | Bind PR/base/integration/tree SHAs, require `executed_steps`, isolate advisory checks, reject duplicate JSON keys | `CM-2`, `CM-3`, `SI-7`, `SR-3` | [`promotion_receipt.py`](ci_provenance/promotion_receipt.py) (offline tests; **receipts currently unsigned** — `POAM-001`) |
+| **Key misuse, webhook replay, or backup blind spot** | `AES-256-GCM` + `scrypt` AAD envelopes, `0600` symlink-safe DLQ with HMAC-SHA256 replay checks, GFS freeze on zero good snapshots | `IA-5`, `AU-2`, `AU-9`, `SI-7` | [`vault_crypto.py`](security_controls/vault_crypto.py), [`webhook_dlq.py`](security_controls/webhook_dlq.py), [`backup_alert_policy.py`](security_controls/backup_alert_policy.py) (offline, no KMS/HSM) |
+| **Dependency or runtime drift** | Hash-pinned `requirements-ci.txt`, SHA-pinned Actions, `pytest -W error`, `ruff` fatal rules, Dependabot | `CM-2`, `SA-15`, `SA-22` | [`pyproject.toml`](pyproject.toml), [`requirements-ci.txt`](requirements-ci.txt), [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (no signed SBOM yet — `POAM-004`) |
 
 ---
 
 ## Documentation & Governance
 
 - [Worked-Example Assurance Case (NIST SP 800-53 Rev 5 & POA&M)](docs/ASSURANCE_CASE_WORKED_EXAMPLE.md)
+- [Companion Site: Engineering Portfolio](https://boylenet-labs.github.io/portfolio.html) · [Security Showcase Project Page](https://boylenet-labs.github.io/projects/security-showcase.html)
+- [Companion Site: Synthetic RMF ConMon (CA-7) Case Study](https://boylenet-labs.github.io/case-studies/rmf-conmon-assurance/) · [Split-Plane Release Gate Case Study](https://boylenet-labs.github.io/case-studies/release-invariants/)
 - [Quick Start](docs/QUICKSTART.md)
 - [Hardware Compatibility](docs/HARDWARE_COMPATIBILITY.md)
 - [Changelog](CHANGELOG.md) · [Citation](CITATION.cff)
