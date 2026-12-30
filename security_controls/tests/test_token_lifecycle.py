@@ -199,8 +199,8 @@ def test_empty_or_unusable_jar():
 
 
 def test_jar_never_discloses_token_parts_or_private_claims(caplog, capsys):
-    secret = "synthetic-private-claim"
-    payload = json.dumps({"exp": 123, "sub": secret}).encode()
+    private_claim = "synthetic-private-claim"
+    payload = json.dumps({"exp": 123, "sub": private_claim}).encode()
     token = _token(payload)
     cookies = [
         {"name": name, "value": token} for name in ("session", token, token[:12], None)
@@ -213,7 +213,7 @@ def test_jar_never_discloses_token_parts_or_private_claims(caplog, capsys):
     output = (
         json.dumps(report) + repr(report) + captured.out + captured.err + caplog.text
     )
-    for private in (token, token[:8], *token.split("."), payload.decode(), secret):
+    for private in (token, token[:8], *token.split("."), payload.decode(), private_claim):
         assert private not in output
 
 

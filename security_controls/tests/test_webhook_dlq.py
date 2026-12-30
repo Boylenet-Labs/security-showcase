@@ -37,7 +37,9 @@ def reply(status):
     return send
 
 
-def replay(ledger, transport=reply(204), **kwargs):
+def replay(ledger, transport=None, **kwargs):
+    if transport is None:
+        transport = reply(204)
     return dlq.replay_dlq_batch(ledger, source, transport, now=NOW + 100, **kwargs)
 
 
@@ -328,3 +330,19 @@ def test_short_write_preserves_previous_entries(ledger, monkeypatch):
         with pytest.raises(OSError):
             enqueue(ledger, "another")
     assert ledger.records() == [original]
+
+
+def test_programming_errors_propagate_from_replay_callbacks(ledger):
+    enqueue(ledger)
+
+    def buggy_resolve(record):
+        raise AttributeError("unexpected bug in resolve")
+
+    with pytest.raises(AttributeError, match="unexpected bug in resolve"):
+        dlq.replay_dlq_batch(ledger, buggy_resolve, reply(200), now=NOW + 100)
+
+    def buggy_transport(endpoint, body, headers):
+        raise AssertionError("unexpected bug in transport")
+
+    with pytest.raises(AssertionError, match="unexpected bug in transport"):
+        replay(ledger, buggy_transport)

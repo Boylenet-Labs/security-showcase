@@ -217,8 +217,8 @@ def scan_opsec_text(text: str, label: str) -> list[str]:
 
 def _iter_repo_files(root: Path) -> list[Path]:
     if (root / ".git").exists():
-        proc = subprocess.run(
-            [
+        proc = subprocess.run(  # noqa: S603 - fixed git argv, shell=False
+            [  # noqa: S607 - PATH lookup matches CI git binary
                 "git",
                 "-C",
                 str(root),
@@ -446,7 +446,7 @@ def verify_repo(root: Path, check_yaml: bool) -> dict[str, Any]:
     if OPSEC_SCRIPT:
         script_path = root / OPSEC_SCRIPT
         if script_path.is_file():
-            proc = subprocess.run(
+            proc = subprocess.run(  # noqa: S603 - fixed repo script argv, shell=False
                 [sys.executable, str(script_path), *OPSEC_ARGS],
                 cwd=str(root),
                 capture_output=True,

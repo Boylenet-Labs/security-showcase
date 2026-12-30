@@ -530,8 +530,8 @@ def sub_outside_url_prefixes(pattern: re.Pattern[str],
 # Query-parameter names whose value carries credentials (key passphrase,
 # SAML payload, assertion, CAS ticket, password-reset code). Whole-word anchors
 # on ``ticket`` and ``assertion`` keep ``ticket_id`` and ``assertions`` intact.
-EXTRA_SECRET_QUERY_SUBSTRINGS = "passphrase|saml|reset_code|reset-code|resetcode"
-EXTRA_SECRET_QUERY_NAMES = "ticket|assertion|client_assertion"
+EXTRA_SECRET_QUERY_SUBSTRINGS = "passphrase|saml|reset_code|reset-code|resetcode"  # noqa: S105 - query parameter name pattern, not a credential
+EXTRA_SECRET_QUERY_NAMES = "ticket|assertion|client_assertion"  # noqa: S105 - query parameter name pattern, not a credential
 
 # The same class for a LOG LINE, where only a parameter in query position
 # ("?", "&", ";" or "#" in front) is read, so prose and ``key=value`` log
@@ -809,7 +809,7 @@ def classify_egress_ip(
 
 def _default_resolver(host: str, port: int) -> list[str]:
     infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    return [sockaddr[0] for *_unused, sockaddr in infos if sockaddr]
+    return [sockaddr[0] for *_unused, sockaddr in infos if sockaddr and isinstance(sockaddr[0], str)]
 
 
 def validate_egress_url(

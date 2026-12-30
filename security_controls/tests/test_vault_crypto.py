@@ -147,3 +147,19 @@ def test_vault_file_rejects_duplicate_json_keys_and_key_mismatch(tmp_path: Path)
     vault_path.write_text(json.dumps(mismatch), encoding="utf-8")
     with pytest.raises(vc.VaultFormatError, match="mismatch"):
         vc.read_vault_file(vault_path)
+
+
+def test_b64_decode_and_constant_time_equal_edge_cases():
+    class SubStr(str):
+        pass
+
+    assert vc.constant_time_equal("abc", "abc") is True
+    assert vc.constant_time_equal(b"abc", b"abc") is True
+    assert vc.constant_time_equal("abc", b"abc") is False
+    assert vc.constant_time_equal(SubStr("abc"), "abc") is False
+    assert vc.constant_time_equal(SubStr("abc"), SubStr("abc")) is True
+
+    with pytest.raises(vc.VaultFormatError, match="invalid base64"):
+        vc._b64_decode("not!valid!b64", label="salt")
+    with pytest.raises(vc.VaultFormatError, match="invalid base64"):
+        vc._b64_decode("é", label="salt")

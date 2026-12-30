@@ -31,11 +31,12 @@ Flask app. Three capabilities:
 from __future__ import annotations
 
 import ast
+import contextlib
 import hashlib
 import hmac
 import re
 import secrets
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 
 __all__ = [
@@ -193,7 +194,7 @@ class HeaderAuditFinding:
     message: str
     location: str = ""
 
-    def sort_key(self) -> tuple:
+    def sort_key(self) -> tuple[int, str, str, str, str]:
         return (_SEVERITY_RANK.get(self.severity, 99), self.code, self.header,
                 self.location, self.message)
 
@@ -255,14 +256,20 @@ def _iter_raw_pairs(headers: object) -> list[tuple[object, object]] | None:
         return None
     raw: list[tuple[object, object]] = []
     try:
+        items_attr = getattr(headers, "items", None)
         if isinstance(headers, Mapping):
-            items: Iterable = headers.items()
-        elif hasattr(headers, "items") and callable(headers.items):
-            items = headers.items()     # werkzeug Headers: duplicates preserved
-        else:
+            items: Iterable[object] = headers.items()
+        elif callable(items_attr):
+            raw_items = items_attr()    # werkzeug Headers: duplicates preserved
+            if not isinstance(raw_items, Iterable):
+                return None
+            items = raw_items
+        elif isinstance(headers, Iterable):
             items = headers             # iterable of pairs
+        else:
+            return None
         for item in items:
-            if isinstance(item, (str, bytes)) or len(item) != 2:
+            if isinstance(item, (str, bytes)) or not isinstance(item, Collection) or len(item) != 2:
                 return None
             name, value = item
             if isinstance(value, (list, tuple)):
@@ -454,7 +461,10 @@ def evaluate_csp_policy(policy: str | Mapping[str, Iterable[str]]) -> tuple[CspV
 
 # ── Permissions-Policy ───────────────────────────────────────────────────────
 def _split_top_level(text: str, sep: str) -> list[str]:
-    parts, depth, quoted, cur = [], 0, False, []
+    parts: list[str] = []
+    depth = 0
+    quoted = False
+    cur: list[str] = []
     for ch in text:
         if ch == '"':
             quoted = not quoted
@@ -596,7 +606,14 @@ def audit_set_cookie_flags(set_cookie: object, route: str = "<route>", *,
     """
     if set_cookie is None:
         return ()
-    values = [set_cookie] if isinstance(set_cookie, (str, bytes)) else list(set_cookie)
+    if isinstance(set_cookie, (str, bytes)):
+        values: list[object] = [set_cookie]
+    elif isinstance(set_cookie, Iterable):
+        values = list(set_cookie)
+    else:
+        return (HeaderAuditFinding(
+            route, "set-cookie", HIGH, "COOKIE_UNPARSEABLE",
+            f"Set-Cookie of type {type(set_cookie).__name__} is not a string or iterable"),)
     hdr = "set-cookie"
     out: list[HeaderAuditFinding] = []
     for raw in values:
@@ -720,10 +737,8 @@ def _audit_pairs(pairs: list[tuple[str, str]], route: str, *, require_hsts: bool
         policies = split_csp_policies(value) or [value]
         for policy in policies:
             violations = evaluate_csp_policy(policy)
-            try:
+            with contextlib.suppress(CspParseError):
                 frame_ancestors = frame_ancestors or "frame-ancestors" in parse_csp_directives(policy)
-            except CspParseError:
-                pass
             out.extend(HeaderAuditFinding(route, "content-security-policy", v.severity, v.code,
                                           f"{v.directive}: {v.message}") for v in violations)
 
@@ -745,14 +760,18 @@ def _audit_pairs(pairs: list[tuple[str, str]], route: str, *, require_hsts: bool
 
     if "strict-transport-security" in grouped:
         out.extend(_check_hsts(route, grouped["strict-transport-security"][0]))
-    if "x-content-type-options" in grouped:
-        if grouped["x-content-type-options"][0].lower() != "nosniff":
-            out.append(HeaderAuditFinding(route, "x-content-type-options", MEDIUM, "XCTO_INVALID",
-                                          "X-Content-Type-Options must be 'nosniff'"))
-    if "x-frame-options" in grouped:
-        if grouped["x-frame-options"][0].upper() not in ("DENY", "SAMEORIGIN"):
-            out.append(HeaderAuditFinding(route, "x-frame-options", MEDIUM, "XFO_INVALID",
-                                          "X-Frame-Options must be DENY or SAMEORIGIN"))
+    if (
+        "x-content-type-options" in grouped
+        and grouped["x-content-type-options"][0].lower() != "nosniff"
+    ):
+        out.append(HeaderAuditFinding(route, "x-content-type-options", MEDIUM, "XCTO_INVALID",
+                                      "X-Content-Type-Options must be 'nosniff'"))
+    if (
+        "x-frame-options" in grouped
+        and grouped["x-frame-options"][0].upper() not in ("DENY", "SAMEORIGIN")
+    ):
+        out.append(HeaderAuditFinding(route, "x-frame-options", MEDIUM, "XFO_INVALID",
+                                      "X-Frame-Options must be DENY or SAMEORIGIN"))
     if "referrer-policy" in grouped:
         out.extend(_check_referrer(route, grouped["referrer-policy"][0]))
     if "permissions-policy" in grouped:
@@ -820,15 +839,17 @@ def _static_str(node: ast.AST | None, consts: Mapping[str, str | None]) -> str |
         left, right = _static_str(node.left, consts), _static_str(node.right, consts)
         return left + right if left is not None and right is not None else None
     if isinstance(node, ast.JoinedStr):
-        parts = [_static_str(v, consts) for v in node.values]
-        return "".join(parts) if all(p is not None for p in parts) else None  # type: ignore[arg-type]
+        raw_parts = [_static_str(v, consts) for v in node.values]
+        parts = [p for p in raw_parts if p is not None]
+        return "".join(parts) if len(parts) == len(raw_parts) else None
     if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
             and node.func.attr == "join" and len(node.args) == 1 and not node.keywords
             and isinstance(node.args[0], (ast.List, ast.Tuple))):
         sep = _static_str(node.func.value, consts)
-        items = [_static_str(e, consts) for e in node.args[0].elts]
-        if sep is not None and all(i is not None for i in items):
-            return sep.join(items)  # type: ignore[arg-type]
+        raw_items = [_static_str(e, consts) for e in node.args[0].elts]
+        items = [i for i in raw_items if i is not None]
+        if sep is not None and len(items) == len(raw_items):
+            return sep.join(items)
     return None
 
 
@@ -848,7 +869,7 @@ def _header_writes(fn: ast.AST) -> list[tuple[ast.AST | None, ast.AST | None, in
             elif meth in ("update", "extend") and node.args:
                 arg = node.args[0]
                 if isinstance(arg, ast.Dict):
-                    writes.extend((k, v, node.lineno) for k, v in zip(arg.keys, arg.values))
+                    writes.extend((k, v, node.lineno) for k, v in zip(arg.keys, arg.values, strict=True))
                 elif isinstance(arg, (ast.List, ast.Tuple)):
                     for elt in arg.elts:
                         if isinstance(elt, (ast.Tuple, ast.List)) and len(elt.elts) == 2:
@@ -898,12 +919,12 @@ def audit_flask_source_hooks(source: str | bytes, *, filename: str = "<source>",
 
 def _audit_tree(tree: ast.Module, route: str, filename: str, require_hsts: bool) -> RouteAuditReport:
     consts = _module_str_constants(tree)
-    defs: dict[str, list[ast.AST]] = {}
+    defs: dict[str, list[ast.FunctionDef | ast.AsyncFunctionDef]] = {}
     for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             defs.setdefault(node.name, []).append(node)
 
-    hooks: list[ast.AST] = []
+    hooks: list[ast.FunctionDef | ast.AsyncFunctionDef] = []
     for fns in defs.values():
         hooks.extend(fn for fn in fns if any(_is_after_request_ref(d) for d in fn.decorator_list))
     for node in ast.walk(tree):
@@ -955,8 +976,10 @@ def score_route_posture(report_or_findings: RouteAuditReport | Iterable[HeaderAu
     clamped to [0, 100]. Any fail-closed code -> 0. Depends only on the multiset
     of (severity, code), so ordering never changes the score.
     """
-    findings = (report_or_findings.findings if isinstance(report_or_findings, RouteAuditReport)
-                else tuple(report_or_findings))
+    findings: Iterable[HeaderAuditFinding | CspViolation] = (
+        report_or_findings.findings if isinstance(report_or_findings, RouteAuditReport)
+        else tuple(report_or_findings)
+    )
     if any(f.code in FAIL_CLOSED_CODES for f in findings):
         return 0
     penalty = 0

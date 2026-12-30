@@ -117,8 +117,8 @@ def run_self_test() -> list[str]:
 def iter_repo_paths(root: Path) -> list[Path]:
     """Return tracked and non-ignored untracked files in git, else walk non-cache files."""
     if (root / ".git").exists():
-        proc = subprocess.run(
-            [
+        proc = subprocess.run(  # noqa: S603 - fixed git argv, shell=False
+            [  # noqa: S607 - PATH lookup matches CI git binary
                 "git",
                 "-C",
                 str(root),
@@ -186,8 +186,8 @@ def scan_repository(root: Path) -> list[str]:
                     )
 
     if (root / ".git").exists():
-        proc = subprocess.run(
-            ["git", "-C", str(root), "log", "--format=%H%x09%an%x09%ae%x09%cn%x09%ce"],
+        proc = subprocess.run(  # noqa: S603 - fixed git argv, shell=False
+            ["git", "-C", str(root), "log", "--format=%H%x09%an%x09%ae%x09%cn%x09%ce"],  # noqa: S607
             capture_output=True,
             text=True,
             check=False,

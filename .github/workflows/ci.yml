@@ -37,6 +37,12 @@ jobs:
       - name: Ruff lint
         run: ruff check .
 
+      - name: Mypy strict type check
+        run: mypy --strict --exclude '(^|/)tests/' security_controls containment scripts .github/scripts
+
+      - name: Dependency vulnerability audit (pip-audit)
+        run: pip-audit --require-hashes --disable-pip --progress-spinner off -r requirements-ci.txt
+
       - name: Validate AppArmor profile syntax (non-loading)
         run: |
           if ! command -v apparmor_parser >/dev/null 2>&1; then

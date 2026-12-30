@@ -26,6 +26,8 @@ from pathlib import Path
 _PERMANENT = {400, 401, 403, 404, 422}
 _DIGEST = re.compile("[0-9a-f]{64}")
 _ID = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:-]{0,127}")
+_RESOLVE_ERRORS = (LookupError, OSError, RuntimeError, TypeError, ValueError)
+_TRANSPORT_ERRORS = (OSError, RuntimeError, TypeError, ValueError)
 
 
 def _integer(value: int, low: int = 1, high: int = 2**63 - 1) -> int:
@@ -130,6 +132,8 @@ class DlqRecord:
             if self.next_retry_at is not None:
                 raise ValueError("terminal delivery cannot be scheduled")
         else:
+            if self.next_retry_at is None:
+                raise ValueError("pending delivery requires next_retry_at")
             _number(self.next_retry_at)
 
 
@@ -172,7 +176,7 @@ class WebhookDlqLedger:
             os.close(fd)
 
     def _read(self) -> tuple[list[DlqRecord], int]:
-        latest = {}
+        latest: dict[tuple[str, str], DlqRecord] = {}
         count = 0
         try:
             fd = os.open(self.path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -347,8 +351,11 @@ def replay_dlq_batch(
     """Resolve (endpoint, body, key) only for due events and reconcile each receipt.
 
     Callbacks must use bounded timeouts and must not reenter the locked directory.
-    Missing data leaves an item pending without consuming the transport limit.
-    Ambiguous sends count as failures. Dry runs estimate selection before lookup.
+    Lookup failures matching ``(LookupError, OSError, RuntimeError, TypeError, ValueError)``
+    leave an item pending without consuming the transport limit; transport failures matching
+    ``(OSError, RuntimeError, TypeError, ValueError)`` and invalid receipts count as
+    ambiguous failures. Programming errors outside those tuples propagate. Dry runs estimate
+    selection before lookup.
     """
     _integer(limit)
     if type(dry_run) is not bool:
@@ -378,7 +385,7 @@ def replay_dlq_batch(
                     raise ValueError("source mismatch")
                 stamp = int(time.time() if now is None else cutoff)
                 headers = build_hmac_headers(key, body, delivery_id, timestamp=stamp)
-            except Exception:
+            except _RESOLVE_ERRORS:
                 unavailable += 1
                 continue
             selected += 1
@@ -390,7 +397,7 @@ def replay_dlq_batch(
                 ):
                     raise ValueError("unmatched delivery receipt")
                 status = _integer(receipt.http_status, 100, 599)
-            except Exception:
+            except _TRANSPORT_ERRORS:
                 status = 0
             attempts = record.attempts + 1
             success = 200 <= status < 300

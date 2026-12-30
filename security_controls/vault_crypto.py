@@ -18,6 +18,7 @@ Security invariants:
 from __future__ import annotations
 
 import base64
+import binascii
 import hmac
 import json
 import os
@@ -112,7 +113,7 @@ def _b64_decode(text: object, expected_len: int | None = None, *, label: str) ->
         raise VaultFormatError(f"missing {label}")
     try:
         raw = base64.b64decode(text.encode("ascii"), validate=True)
-    except Exception as exc:
+    except (binascii.Error, ValueError) as exc:
         raise VaultFormatError(f"invalid base64 in {label}") from exc
     if expected_len is not None and len(raw) != expected_len:
         raise VaultFormatError(f"unexpected byte length for {label}")
@@ -150,11 +151,13 @@ def derive_key(
 
 def constant_time_equal(left: bytes | str, right: bytes | str) -> bool:
     """Constant-time equality check returning False on mismatched types."""
-    if type(left) is not type(right) or not isinstance(left, (bytes, str)):
+    if type(left) is not type(right):
         return False
-    if isinstance(left, str):
-        return hmac.compare_digest(left.encode("utf-8"), right.encode("utf-8"))  # type: ignore[arg-type]
-    return hmac.compare_digest(left, right)  # type: ignore[arg-type]
+    if isinstance(left, str) and isinstance(right, str):
+        return hmac.compare_digest(left.encode("utf-8"), right.encode("utf-8"))
+    if isinstance(left, bytes) and isinstance(right, bytes):
+        return hmac.compare_digest(left, right)
+    return False
 
 
 @dataclass(frozen=True)

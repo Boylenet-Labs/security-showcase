@@ -106,8 +106,8 @@ def test_apparmor_linter_accepts_non_exec_qualified_exec_and_deny_rules(good_rul
 )
 def test_apparmor_profile_parses_with_apparmor_parser():
     """Syntax-only check (-Q -K -S): never loads the profile into the kernel."""
-    ok = subprocess.run(
-        ["apparmor_parser", "-Q", "-K", "-S", str(PROFILE_PATH)],
+    ok = subprocess.run(  # noqa: S603 - fixed apparmor_parser syntax check
+        ["apparmor_parser", "-Q", "-K", "-S", str(PROFILE_PATH)],  # noqa: S607
         capture_output=True,
         text=False,
         check=False,
@@ -119,8 +119,8 @@ def test_apparmor_profile_parses_with_apparmor_parser():
     profile_text = PROFILE_PATH.read_text(encoding="utf-8")
     broken_text = profile_text.replace(" rwkl,", " rwklx,", 1)
     assert broken_text != profile_text
-    bad = subprocess.run(
-        ["apparmor_parser", "-Q", "-K", "-S"],
+    bad = subprocess.run(  # noqa: S603 - fixed apparmor_parser negative control
+        ["apparmor_parser", "-Q", "-K", "-S"],  # noqa: S607
         input=broken_text.encode("utf-8"),
         capture_output=True,
         text=False,

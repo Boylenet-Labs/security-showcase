@@ -26,7 +26,7 @@ def run_guard(
     env: dict[str, str] | None = None,
     timeout: int = 300,
 ) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
+    return subprocess.run(  # noqa: S603 - invokes repository CLI with sys.executable
         [sys.executable, str(SCRIPT), *args],
         capture_output=True,
         text=True,
