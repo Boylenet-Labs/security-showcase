@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import http.client
 import json
 import math
 import os
@@ -27,7 +28,14 @@ _PERMANENT = {400, 401, 403, 404, 422}
 _DIGEST = re.compile("[0-9a-f]{64}")
 _ID = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:-]{0,127}")
 _RESOLVE_ERRORS = (LookupError, OSError, RuntimeError, TypeError, ValueError)
-_TRANSPORT_ERRORS = (OSError, RuntimeError, TypeError, ValueError)
+_TRANSPORT_ERRORS = (
+    http.client.HTTPException,
+    LookupError,
+    OSError,
+    RuntimeError,
+    TypeError,
+    ValueError,
+)
 
 
 def _integer(value: int, low: int = 1, high: int = 2**63 - 1) -> int:
@@ -353,9 +361,10 @@ def replay_dlq_batch(
     Callbacks must use bounded timeouts and must not reenter the locked directory.
     Lookup failures matching ``(LookupError, OSError, RuntimeError, TypeError, ValueError)``
     leave an item pending without consuming the transport limit; transport failures matching
-    ``(OSError, RuntimeError, TypeError, ValueError)`` and invalid receipts count as
-    ambiguous failures. Programming errors outside those tuples propagate. Dry runs estimate
-    selection before lookup.
+    ``(http.client.HTTPException, LookupError, OSError, RuntimeError, TypeError, ValueError)``
+    and invalid receipts count as ambiguous failures without stopping the batch. Any other
+    ``Exception`` from ``transport`` still records an ambiguous attempt before propagating so
+    backoff/quarantine remain truthful. Dry runs estimate selection before lookup.
     """
     _integer(limit)
     if type(dry_run) is not bool:
@@ -389,6 +398,8 @@ def replay_dlq_batch(
                 unavailable += 1
                 continue
             selected += 1
+            status = 0
+            unexpected_error: Exception | None = None
             try:
                 receipt = transport(endpoint, body, headers)
                 if (
@@ -399,6 +410,11 @@ def replay_dlq_batch(
                 status = _integer(receipt.http_status, 100, 599)
             except _TRANSPORT_ERRORS:
                 status = 0
+            except Exception as exc:
+                # Always persist the ambiguous attempt before re-raising so a failing
+                # record cannot leave its send unrecorded or head-of-line block replays.
+                status = 0
+                unexpected_error = exc
             attempts = record.attempts + 1
             success = 200 <= status < 300
             retry = None
@@ -424,4 +440,6 @@ def replay_dlq_batch(
             records.remove(record)
             records.append(updated)
             count = min(count + 1, ledger.max_records)
+            if unexpected_error is not None:
+                raise unexpected_error
     return ReplaySummary(selected, resolved, retried, quarantined, unavailable)

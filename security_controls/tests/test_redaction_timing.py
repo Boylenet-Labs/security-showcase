@@ -113,13 +113,32 @@ def test_url_secret_boundary_scales_linearly_on_hostile_inputs(builder):
 
 
 def test_nan_bounds_and_clock_fail_closed(monkeypatch):
-    with pytest.raises(ValueError, match="finite"):
-        assert_linear_cpu(lambda s: s, "a", "aa", limit=float("nan"))
-    with pytest.raises(ValueError, match="finite"):
-        assert_linear_cpu(lambda s: s, "a", "aa", limit=4, max_cpu_s=float("nan"))
-    with pytest.raises(ValueError, match="finite"):
-        assert_linear_cpu(lambda s: s, "a", "aa", limit=4, max_wall_s=float("nan"))
+    for bad in (float("nan"), float("inf")):
+        with pytest.raises(ValueError, match="finite"):
+            assert_linear_cpu(lambda s: s, "a", "aa", limit=bad)
+        with pytest.raises(ValueError, match="finite"):
+            assert_linear_cpu(lambda s: s, "a", "aa", limit=4, max_cpu_s=bad)
+        with pytest.raises(ValueError, match="finite"):
+            assert_linear_cpu(lambda s: s, "a", "aa", limit=4, max_wall_s=bad)
 
     monkeypatch.setattr(time, "thread_time", lambda: float("nan"))
     with pytest.raises(AssertionError, match="CPU ceiling"):
+        assert_linear_cpu(lambda s: s, "a", "aa", limit=4)
+
+    monkeypatch.undo()
+    monkeypatch.setattr(time, "perf_counter", lambda: float("nan"))
+    with pytest.raises(AssertionError, match="slow scan"):
+        assert_linear_cpu(lambda s: s, "a", "aa", limit=4)
+
+    monkeypatch.undo()
+    # Let warmups return finite values, then return NaN for the scaling batch reads.
+    calls = 0
+
+    def nan_on_scaling() -> float:
+        nonlocal calls
+        calls += 1
+        return 0.001 if calls <= 4 else float("nan")
+
+    monkeypatch.setattr(time, "thread_time", nan_on_scaling)
+    with pytest.raises(AssertionError):
         assert_linear_cpu(lambda s: s, "a", "aa", limit=4)

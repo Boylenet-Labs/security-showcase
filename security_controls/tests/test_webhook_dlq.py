@@ -333,16 +333,57 @@ def test_short_write_preserves_previous_entries(ledger, monkeypatch):
 
 
 def test_programming_errors_propagate_from_replay_callbacks(ledger):
-    enqueue(ledger)
+    enqueue(ledger, "first")
+    enqueue(ledger, "second")
 
     def buggy_resolve(record):
         raise AttributeError("unexpected bug in resolve")
 
     with pytest.raises(AttributeError, match="unexpected bug in resolve"):
         dlq.replay_dlq_batch(ledger, buggy_resolve, reply(200), now=NOW + 100)
+    # Nothing was sent during resolve, so attempts stay unchanged.
+    assert [r.attempts for r in ledger.records()] == [1, 1]
 
-    def buggy_transport(endpoint, body, headers):
+    sent = []
+
+    def partial_buggy_transport(endpoint, body, headers):
+        sent.append(headers["X-BD-Delivery-Id"])
+        if len(sent) == 1:
+            return dlq.DeliveryReceipt(headers["X-BD-Delivery-Id"], 204)
         raise AssertionError("unexpected bug in transport")
 
     with pytest.raises(AssertionError, match="unexpected bug in transport"):
-        replay(ledger, buggy_transport)
+        replay(ledger, partial_buggy_transport)
+    by_id = {r.event_id: r for r in ledger.records()}
+    # Record 1's resolution persists and record 2's ambiguous send records attempt+1/status=0.
+    assert by_id["first"].resolved is True
+    assert by_id["first"].attempts == 2
+    assert by_id["second"].resolved is False
+    assert by_id["second"].http_status == 0
+    assert by_id["second"].attempts == 2
+    assert by_id["second"].next_retry_at is not None
+
+
+def test_http_exception_and_keyerror_in_transport_continue_batch(ledger):
+    import http.client
+
+    enqueue(ledger, "http-err")
+    enqueue(ledger, "key-err")
+    enqueue(ledger, "ok")
+    calls = 0
+
+    def flaky_transport(endpoint, body, headers):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise http.client.IncompleteRead(b"partial")
+        if calls == 2:
+            raise KeyError("missing-response-field")
+        return dlq.DeliveryReceipt(headers["X-BD-Delivery-Id"], 200)
+
+    summary = replay(ledger, flaky_transport)
+    assert summary == dlq.ReplaySummary(3, 1, 2, 0, 0)
+    by_id = {r.event_id: r for r in ledger.records()}
+    assert by_id["http-err"].http_status == 0 and by_id["http-err"].attempts == 2
+    assert by_id["key-err"].http_status == 0 and by_id["key-err"].attempts == 2
+    assert by_id["ok"].resolved is True
