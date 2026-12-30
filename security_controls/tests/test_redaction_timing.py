@@ -110,3 +110,16 @@ def test_url_secret_boundary_scales_linearly_on_hostile_inputs(builder):
         else (lambda s: mask_url_userinfo(s, "[REDACTED]"))
     )
     assert_linear_cpu(scan, builder(500), builder(4_000), limit=16)
+
+
+def test_nan_bounds_and_clock_fail_closed(monkeypatch):
+    with pytest.raises(ValueError, match="finite"):
+        assert_linear_cpu(lambda s: s, "a", "aa", limit=float("nan"))
+    with pytest.raises(ValueError, match="finite"):
+        assert_linear_cpu(lambda s: s, "a", "aa", limit=4, max_cpu_s=float("nan"))
+    with pytest.raises(ValueError, match="finite"):
+        assert_linear_cpu(lambda s: s, "a", "aa", limit=4, max_wall_s=float("nan"))
+
+    monkeypatch.setattr(time, "thread_time", lambda: float("nan"))
+    with pytest.raises(AssertionError, match="CPU ceiling"):
+        assert_linear_cpu(lambda s: s, "a", "aa", limit=4)
