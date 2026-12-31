@@ -2,12 +2,19 @@
 
 import hashlib
 import hmac
+import http.client
 import json
+import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
 from security_controls import webhook_dlq as dlq
+from security_controls.vault_crypto import (
+    VaultDecryptionError,
+    VaultFormatError,
+    VaultPathError,
+)
 
 NOW = 1_700_049_600
 URL = "https://synthetic.invalid/private-path"
@@ -365,8 +372,6 @@ def test_programming_errors_propagate_from_replay_callbacks(ledger):
 
 
 def test_http_exception_and_keyerror_in_transport_continue_batch(ledger):
-    import http.client
-
     enqueue(ledger, "http-err")
     enqueue(ledger, "key-err")
     enqueue(ledger, "ok")
@@ -387,3 +392,41 @@ def test_http_exception_and_keyerror_in_transport_continue_batch(ledger):
     assert by_id["http-err"].http_status == 0 and by_id["http-err"].attempts == 2
     assert by_id["key-err"].http_status == 0 and by_id["key-err"].attempts == 2
     assert by_id["ok"].resolved is True
+
+
+@pytest.mark.parametrize(
+    "exc_factory",
+    [
+        lambda: VaultDecryptionError("synthetic decryption failure"),
+        lambda: VaultFormatError("synthetic format failure"),
+        lambda: VaultPathError("synthetic path failure"),
+        lambda: sqlite3.OperationalError("synthetic database locked"),
+        lambda: http.client.HTTPException("synthetic resolver http error"),
+    ],
+    ids=[
+        "vault-decryption",
+        "vault-format",
+        "vault-path",
+        "sqlite-operational",
+        "http-exception",
+    ],
+)
+def test_operational_resolve_errors_continue_batch(ledger, exc_factory):
+    enqueue(ledger, "blocked")
+    enqueue(ledger, "ready")
+
+    def flaky_resolve(record):
+        if record.event_id == "blocked":
+            raise exc_factory()
+        return source(record)
+
+    summary = dlq.replay_dlq_batch(
+        ledger, flaky_resolve, reply(202), limit=1, now=NOW + 100
+    )
+    assert summary == dlq.ReplaySummary(1, 1, 0, 0, 1)
+    by_id = {r.event_id: r for r in ledger.records()}
+    assert by_id["blocked"].resolved is False
+    assert by_id["blocked"].attempts == 1
+    assert by_id["blocked"].next_retry_at is not None
+    assert by_id["ready"].resolved is True
+    assert by_id["ready"].attempts == 2

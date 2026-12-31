@@ -15,6 +15,7 @@ import math
 import os
 import random
 import re
+import sqlite3
 import stat
 import tempfile
 import time
@@ -24,10 +25,21 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
+from security_controls.vault_crypto import VaultError
+
 _PERMANENT = {400, 401, 403, 404, 422}
 _DIGEST = re.compile("[0-9a-f]{64}")
 _ID = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:-]{0,127}")
-_RESOLVE_ERRORS = (LookupError, OSError, RuntimeError, TypeError, ValueError)
+_RESOLVE_ERRORS = (
+    VaultError,
+    http.client.HTTPException,
+    LookupError,
+    OSError,
+    RuntimeError,
+    sqlite3.Error,
+    TypeError,
+    ValueError,
+)
 _TRANSPORT_ERRORS = (
     http.client.HTTPException,
     LookupError,
@@ -359,8 +371,9 @@ def replay_dlq_batch(
     """Resolve (endpoint, body, key) only for due events and reconcile each receipt.
 
     Callbacks must use bounded timeouts and must not reenter the locked directory.
-    Lookup failures matching ``(LookupError, OSError, RuntimeError, TypeError, ValueError)``
-    leave an item pending without consuming the transport limit; transport failures matching
+    Lookup failures matching ``(VaultError, http.client.HTTPException, LookupError,
+    OSError, RuntimeError, sqlite3.Error, TypeError, ValueError)`` leave an item pending
+    without consuming the transport limit; transport failures matching
     ``(http.client.HTTPException, LookupError, OSError, RuntimeError, TypeError, ValueError)``
     and invalid receipts count as ambiguous failures without stopping the batch. Any other
     ``Exception`` from ``transport`` still records an ambiguous attempt before propagating so
