@@ -114,9 +114,10 @@ def parse_provenance_marker(
         or not isinstance(marker.get("planned_selection"), dict)
     ):
         raise ValueError("checkout marker does not match workflow run")
-    if expected_event == "pull_request":
-        if pr is None or marker.get("ref") != f"refs/pull/{pr}/merge":
-            raise ValueError("checkout marker pull_request ref mismatch")
+    if expected_event == "pull_request" and (
+        pr is None or marker.get("ref") != f"refs/pull/{pr}/merge"
+    ):
+        raise ValueError("checkout marker pull_request ref mismatch")
     for sha_field in ("tested_commit_sha", "tested_tree_sha"):
         if not _is_valid_sha(marker.get(sha_field)):
             raise ValueError(f"checkout marker has invalid {sha_field}")
@@ -467,7 +468,7 @@ def build_promotion_receipt(
         "full_matrix": full_matrix,
         "step_coverage": steps,
         "check_outcomes": outcomes,
-        "emitted_at_utc": datetime.datetime.now(datetime.timezone.utc).strftime(
+        "emitted_at_utc": datetime.datetime.now(datetime.UTC).strftime(
             "%Y-%m-%dT%H:%M:%SZ"
         ),
         "required_checks": results,

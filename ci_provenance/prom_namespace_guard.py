@@ -35,8 +35,6 @@ from __future__ import annotations
 
 import argparse
 import ast
-from collections import deque
-from contextlib import contextmanager
 import json
 import math
 import os
@@ -45,9 +43,12 @@ import re
 import stat
 import string
 import sys
+from collections import deque
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Iterable, Iterator, NoReturn, Sequence
+from typing import Any, NoReturn
 
 TOOL = "prom-namespace-guard"
 SELF_NAME = "prom_namespace_guard.py"
@@ -309,13 +310,12 @@ def extract_from_text(
             if prom_context and WILD not in value:
                 out.invalid.append(f"sample `{name}` has invalid numeric value")
             continue
-        if labels is not None and WILD not in labels:
+        if labels is not None and WILD not in labels and not _labels_syntax_ok(labels):
             # A wildcard left here sits outside any quoted value (e.g. a runtime-built label set);
             # its syntax is unknowable, but the literal metric name still counts as a sample.
-            if not _labels_syntax_ok(labels):
-                if prom_context:
-                    out.invalid.append(f"sample `{name}` has malformed label syntax")
-                continue
+            if prom_context:
+                out.invalid.append(f"sample `{name}` has malformed label syntax")
+            continue
         if ts is not None:
             if prom_context and WILD not in ts:
                 if TIMESTAMP_RE.fullmatch(ts):
@@ -325,9 +325,13 @@ def extract_from_text(
                 continue
             if not (TIMESTAMP_RE.fullmatch(ts) or set(ts) <= {WILD, "-"} | set("0123456789")):
                 continue
-        if not prom_context and labels is None and not has_metadata:
-            if "_" not in name or not name[0].islower():
-                continue
+        if (
+            not prom_context
+            and labels is None
+            and not has_metadata
+            and ("_" not in name or not name[0].islower())
+        ):
+            continue
         local_sample_names.add(name)
         out.add(name, "sample")
     if strict_file and not dyn_line_seen and not allow_dyn_header:
@@ -797,9 +801,9 @@ class PyAnalyzer:
         args = fn.args
         positional = [*args.posonlyargs, *args.args]
         defaults: dict[str, ast.AST] = {}
-        for arg, default in zip(positional[len(positional) - len(args.defaults):], args.defaults):
+        for arg, default in zip(positional[len(positional) - len(args.defaults):], args.defaults, strict=True):
             defaults[arg.arg] = default
-        for arg, kw_default in zip(args.kwonlyargs, args.kw_defaults):
+        for arg, kw_default in zip(args.kwonlyargs, args.kw_defaults, strict=True):
             if kw_default is not None:
                 defaults[arg.arg] = kw_default
         is_method = isinstance(self.parent.get(fn), ast.ClassDef)
@@ -916,7 +920,7 @@ class PyAnalyzer:
                     subs = [self.iter_elems(a, depth + 1) for a in node.args]
                     if any(s is None for s in subs):
                         return None
-                    return [Pair(t) for t in zip(*subs)]
+                    return [Pair(t) for t in zip(*subs, strict=False)]
             if isinstance(func, ast.Attribute) and func.attr in ("items", "keys", "values") and not node.args:
                 dicts = self.dict_nodes(func.value, depth + 1)
                 if dicts is None:
@@ -926,7 +930,7 @@ class PyAnalyzer:
                     if not isinstance(d, ast.Dict):
                         out.append(UNKNOWN)
                         continue
-                    for k, v in zip(d.keys, d.values):
+                    for k, v in zip(d.keys, d.values, strict=True):
                         key = k if k is not None else UNKNOWN
                         if func.attr == "items":
                             out.append(Pair((key, v)))
@@ -1076,7 +1080,8 @@ class PyAnalyzer:
 
     def _str_format(self, node: ast.Call, depth: int) -> frozenset[str]:
         func = node.func
-        assert isinstance(func, ast.Attribute)
+        if not isinstance(func, ast.Attribute):
+            raise RuntimeError("expected ast.Attribute for str.format call")
         kwargs = {k.arg: k.value for k in node.keywords if k.arg}
         out: set[str] = set()
         for fmt in self.eval_str(func.value, depth + 1):
@@ -1173,7 +1178,7 @@ class PyAnalyzer:
                 # `**kwargs`: resolve a literal dict; anything opaque fails closed.
                 if not isinstance(kw.value, ast.Dict) or any(k is None for k in kw.value.keys):
                     return False
-                for k, v in zip(kw.value.keys, kw.value.values):
+                for k, v in zip(kw.value.keys, kw.value.values, strict=True):
                     kvals = self.eval_str(k)
                     if not kvals or WILD in "".join(kvals):
                         return False
@@ -1247,9 +1252,12 @@ class PyAnalyzer:
                     vals = self.param_values(binding[1], binding[2], binding[3], depth + 1)
                     if any(self._expr_uses_prom_arg(v, prom_args, depth + 1, seen) for v in vals):
                         return True
-                elif binding[0] == "value" and not binding[2]:
-                    if self._expr_uses_prom_arg(binding[1], prom_args, depth + 1, seen):
-                        return True
+                elif (
+                    binding[0] == "value"
+                    and not binding[2]
+                    and self._expr_uses_prom_arg(binding[1], prom_args, depth + 1, seen)
+                ):
+                    return True
         return False
 
     def _param_refs(self, expr: ast.AST, depth: int = 0) -> set[tuple]:
@@ -1339,9 +1347,13 @@ class PyAnalyzer:
         seen: set[int] = set()
         while queue:
             raw = queue.pop()
-            if isinstance(raw, ast.Call) and isinstance(raw.func, ast.Attribute) and raw.func.attr == "encode":
-                if not self._encode_is_valid(raw):
-                    bad_encoding = True
+            if (
+                isinstance(raw, ast.Call)
+                and isinstance(raw.func, ast.Attribute)
+                and raw.func.attr == "encode"
+                and not self._encode_is_valid(raw)
+            ):
+                bad_encoding = True
             expr = self._unwrap_payload(raw)
             if id(expr) in seen:
                 continue
@@ -1517,9 +1529,13 @@ class PyAnalyzer:
         """Return True if `expr` written to a `.prom` sink cannot be statically inspected."""
         if seen is None:
             seen = set()
-        if isinstance(expr, ast.Call) and isinstance(expr.func, ast.Attribute) and expr.func.attr == "encode":
-            if not self._encode_is_valid(expr):
-                return True
+        if (
+            isinstance(expr, ast.Call)
+            and isinstance(expr.func, ast.Attribute)
+            and expr.func.attr == "encode"
+            and not self._encode_is_valid(expr)
+        ):
+            return True
         expr = self._unwrap_payload(expr)
         if id(expr) in seen:
             return False
@@ -1609,9 +1625,10 @@ class PyAnalyzer:
                                     f_arg = expr.args[idx]
                             elif fname in kwargs:
                                 f_arg = kwargs[fname]
-                            if self._prefix_is_metric_pos(prefix):
-                                if f_arg is None or self._expr_is_opaque_payload(f_arg, builder_classes, seen):
-                                    return True
+                            if self._prefix_is_metric_pos(prefix) and (
+                                f_arg is None or self._expr_is_opaque_payload(f_arg, builder_classes, seen)
+                            ):
+                                return True
                             prefix = " placeholder "
                     return False
                 if fn.attr == "join" and expr.args:
@@ -2041,16 +2058,17 @@ class PyAnalyzer:
                             isinstance(sub.args[0], ast.Name) and sub.args[0].id in fd_names
                         ):
                             saw_read = True
-                    elif sub.func.attr == "fdopen" and sub.args:
-                        if sub.args[0] is open_call or (
+                    elif sub.func.attr == "fdopen" and sub.args and (
+                        sub.args[0] is open_call or (
                             isinstance(sub.args[0], ast.Name) and sub.args[0].id in fd_names
-                        ):
-                            mw = self._mode_writes(self._call_mode(sub, 1))
-                            h_steps = self._handle_write_contents(sub)
-                            if mw is True or h_steps:
-                                steps.extend(h_steps)
-                            elif mw is False:
-                                saw_read = True
+                        )
+                    ):
+                        mw = self._mode_writes(self._call_mode(sub, 1))
+                        h_steps = self._handle_write_contents(sub)
+                        if mw is True or h_steps:
+                            steps.extend(h_steps)
+                        elif mw is False:
+                            saw_read = True
             if fd_names and self._rebinds_handle(stmt, fd_names):
                 break
         return steps, (saw_read and not steps), tmp_var
@@ -2264,9 +2282,9 @@ class PyAnalyzer:
             return
         positional = [*scope.args.posonlyargs, *scope.args.args]
         defaults: dict[str, ast.AST] = {}
-        for arg, default in zip(positional[len(positional) - len(scope.args.defaults):], scope.args.defaults):
+        for arg, default in zip(positional[len(positional) - len(scope.args.defaults):], scope.args.defaults, strict=True):
             defaults[arg.arg] = default
-        for arg, kw_default in zip(scope.args.kwonlyargs, scope.args.kw_defaults):
+        for arg, kw_default in zip(scope.args.kwonlyargs, scope.args.kw_defaults, strict=True):
             if kw_default is not None:
                 defaults[arg.arg] = kw_default
         next_seen = seen_fns | {id(scope)}
@@ -2922,7 +2940,7 @@ class ShellAnalyzer:
                     for cmd, src, dst in _sh_move_pairs(variant)
                 ]
                 moved_dsts: set[str] = set()
-                for cmd, src, dst in move_pairs:
+                for _cmd, src, dst in move_pairs:
                     if src in staged:
                         per_target.setdefault(dst, set()).update(staged[src])
                         moved_dsts.add(dst)
@@ -3311,7 +3329,8 @@ def scan_repo(root_arg: str) -> dict[str, Any]:
 
 def _split_token(text: str) -> tuple[str, str]:
     m = re.match(r"([^ \t]*)[ \t]*(.*)\Z", text, re.S)
-    assert m is not None
+    if m is None:
+        raise RuntimeError("unexpected non-matching token regex")
     return m.group(1), m.group(2)
 
 
@@ -3329,7 +3348,8 @@ def _parse_labels(line: str, i: int) -> tuple[list[tuple[str, str]], int, str | 
         if line[i] == "}":
             return labels, i + 1, None
         m = re.compile(r"[^ \t=,}\"]*").match(line, i)
-        assert m is not None
+        if m is None:
+            raise RuntimeError("unexpected non-matching label regex")
         lname = m.group(0)
         if not LABEL_NAME_RE.fullmatch(lname):
             return labels, i, "invalid label name"
@@ -3477,7 +3497,8 @@ def parse_exposition(text: str) -> dict[str, Any]:
             types[name] = (rest, lineno)
             continue
         m = re.match(r"[^ \t{]*", body)
-        assert m is not None
+        if m is None:
+            raise RuntimeError("unexpected non-matching metric name regex")
         name = m.group(0)
         if not _is_metric_name(name):
             err("INVALID-METRIC-NAME", lineno, "sample has invalid metric name or non-ASCII whitespace")
@@ -3537,12 +3558,18 @@ def parse_exposition(text: str) -> dict[str, Any]:
     for s_lineno, s_name, label_map in samples:
         family = _family_of(s_name, type_names)
         ftype = type_names.get(family)
-        if ftype == "histogram" and s_name == family + "_bucket":
-            if "le" not in label_map or not _is_valid_prom_float(label_map["le"]):
-                err("BAD-HISTOGRAM", s_lineno, f"`{s_name}` bucket needs a valid float `le` label")
-        elif ftype == "summary" and s_name == family:
-            if "quantile" not in label_map or not _is_valid_prom_float(label_map["quantile"]):
-                err("BAD-SUMMARY", s_lineno, f"`{s_name}` quantile sample needs a valid float `quantile` label")
+        if (
+            ftype == "histogram"
+            and s_name == family + "_bucket"
+            and ("le" not in label_map or not _is_valid_prom_float(label_map["le"]))
+        ):
+            err("BAD-HISTOGRAM", s_lineno, f"`{s_name}` bucket needs a valid float `le` label")
+        elif (
+            ftype == "summary"
+            and s_name == family
+            and ("quantile" not in label_map or not _is_valid_prom_float(label_map["quantile"]))
+        ):
+            err("BAD-SUMMARY", s_lineno, f"`{s_name}` quantile sample needs a valid float `quantile` label")
     families = sample_families | set(helps) | set(type_names)
     owned_all: set[str] = set(sample_names)
     for fam in families:

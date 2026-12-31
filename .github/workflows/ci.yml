@@ -37,6 +37,14 @@ jobs:
       - name: Ruff lint
         run: ruff check .
 
+      # Scope covers security_controls, containment, scripts, and .github/scripts;
+      # ci_provenance strict typing is tracked as a separate follow-up.
+      - name: Mypy strict type check
+        run: mypy --strict --exclude '(^|/)tests/' security_controls containment scripts .github/scripts
+
+      - name: Dependency vulnerability audit (pip-audit)
+        run: pip-audit --strict --require-hashes --disable-pip --progress-spinner off -r requirements-ci.txt
+
       - name: Validate AppArmor profile syntax (non-loading)
         run: |
           if ! command -v apparmor_parser >/dev/null 2>&1; then

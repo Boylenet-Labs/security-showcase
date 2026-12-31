@@ -7,6 +7,15 @@ import json
 import math
 import time
 from collections.abc import Iterable, Mapping
+from typing import TypedDict
+
+
+class _ExpiryEntry(TypedDict):
+    name: str
+    exp: float
+    remaining_s: float
+    expiring: bool
+    expired: bool
 
 
 def _finite_number(value: object) -> float | None:
@@ -33,7 +42,7 @@ def _reject_constant(_: str) -> None:
     raise ValueError("Invalid JSON constant")
 
 
-def _decode_object(segment: str) -> dict:
+def _decode_object(segment: str) -> dict[str, object]:
     data = _decode_segment(segment).decode("utf-8")
     obj = json.loads(data, parse_constant=_reject_constant)
     if not isinstance(obj, dict):
@@ -82,8 +91,8 @@ def is_token_expiring(
 
 def _expiry_entries(
     cookies: Iterable[Mapping[str, object]], current: float, lead: float
-) -> list[dict]:
-    entries: list[dict] = []
+) -> list[_ExpiryEntry]:
+    entries: list[_ExpiryEntry] = []
     prefixes = set()
     for cookie in cookies:
         if not isinstance(cookie, Mapping):
@@ -124,11 +133,11 @@ def inspect_cookie_jar_jwt_expiry(
     *,
     lead_seconds: float = 300.0,
     now: float | None = None,
-) -> dict:
+) -> dict[str, object]:
     """Summarize expiry at one instant. Invalid timing options yield an empty report."""
     current = _now(now)
     lead = _finite_number(lead_seconds)
-    entries = []
+    entries: list[_ExpiryEntry] = []
     if current is not None and lead is not None and lead >= 0:
         entries = _expiry_entries(cookies, current, lead)
     return {

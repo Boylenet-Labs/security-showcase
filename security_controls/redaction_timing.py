@@ -28,12 +28,22 @@ def assert_linear_cpu(
 
     Returns ``(small_cpu_s, large_cpu_s, batch_calls)``.
     """
-    if isinstance(limit, bool) or not isinstance(limit, (int, float)) or limit <= 0:
-        raise ValueError("limit must be a positive number")
-    if isinstance(max_cpu_s, bool) or not isinstance(max_cpu_s, (int, float)) or max_cpu_s <= 0:
-        raise ValueError("max_cpu_s must be a positive number")
-    if isinstance(max_wall_s, bool) or not isinstance(max_wall_s, (int, float)) or max_wall_s <= 0:
-        raise ValueError("max_wall_s must be a positive number")
+    if isinstance(limit, bool) or not isinstance(limit, (int, float)) or not math.isfinite(limit) or limit <= 0:
+        raise ValueError("limit must be a positive finite number")
+    if (
+        isinstance(max_cpu_s, bool)
+        or not isinstance(max_cpu_s, (int, float))
+        or not math.isfinite(max_cpu_s)
+        or max_cpu_s <= 0
+    ):
+        raise ValueError("max_cpu_s must be a positive finite number")
+    if (
+        isinstance(max_wall_s, bool)
+        or not isinstance(max_wall_s, (int, float))
+        or not math.isfinite(max_wall_s)
+        or max_wall_s <= 0
+    ):
+        raise ValueError("max_wall_s must be a positive finite number")
 
     def sample(text: str, calls: int) -> float:
         wall = time.perf_counter()
@@ -41,20 +51,21 @@ def assert_linear_cpu(
         for _ in range(calls):
             scan(text)
         cpu = time.thread_time() - start
-        assert time.perf_counter() - wall < max_wall_s, (
-            f"slow scan of {len(text)} characters"
-        )
+        if not time.perf_counter() - wall < max_wall_s:
+            raise AssertionError(f"slow scan of {len(text)} characters")
         return cpu
 
     # Warm each size once. Batch fast scans equally to target a 2 ms baseline
     # without padding the denominator and masking quadratic growth.
     baseline = sample(small, 1)
     single_cpu = sample(large, 1)
-    assert single_cpu < max_cpu_s, (
-        f"large scan took {single_cpu:.4f}s (CPU ceiling {max_cpu_s}s)"
-    )
+    if not single_cpu < max_cpu_s:
+        raise AssertionError(
+            f"large scan took {single_cpu:.4f}s (CPU ceiling {max_cpu_s}s)"
+        )
     calls = math.ceil(0.002 / max(baseline, 1e-6))
     small_cpu = min(sample(small, calls) for _ in range(3))
     large_cpu = min(sample(large, calls) for _ in range(3))
-    assert large_cpu < small_cpu * limit, (small_cpu, large_cpu, calls)
+    if not large_cpu < small_cpu * limit:
+        raise AssertionError((small_cpu, large_cpu, calls))
     return small_cpu, large_cpu, calls

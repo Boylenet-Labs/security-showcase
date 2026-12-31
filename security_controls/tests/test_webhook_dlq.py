@@ -2,12 +2,19 @@
 
 import hashlib
 import hmac
+import http.client
 import json
+import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
 from security_controls import webhook_dlq as dlq
+from security_controls.vault_crypto import (
+    VaultDecryptionError,
+    VaultFormatError,
+    VaultPathError,
+)
 
 NOW = 1_700_049_600
 URL = "https://synthetic.invalid/private-path"
@@ -37,7 +44,9 @@ def reply(status):
     return send
 
 
-def replay(ledger, transport=reply(204), **kwargs):
+def replay(ledger, transport=None, **kwargs):
+    if transport is None:
+        transport = reply(204)
     return dlq.replay_dlq_batch(ledger, source, transport, now=NOW + 100, **kwargs)
 
 
@@ -328,3 +337,96 @@ def test_short_write_preserves_previous_entries(ledger, monkeypatch):
         with pytest.raises(OSError):
             enqueue(ledger, "another")
     assert ledger.records() == [original]
+
+
+def test_programming_errors_propagate_from_replay_callbacks(ledger):
+    enqueue(ledger, "first")
+    enqueue(ledger, "second")
+
+    def buggy_resolve(record):
+        raise AttributeError("unexpected bug in resolve")
+
+    with pytest.raises(AttributeError, match="unexpected bug in resolve"):
+        dlq.replay_dlq_batch(ledger, buggy_resolve, reply(200), now=NOW + 100)
+    # Nothing was sent during resolve, so attempts stay unchanged.
+    assert [r.attempts for r in ledger.records()] == [1, 1]
+
+    sent = []
+
+    def partial_buggy_transport(endpoint, body, headers):
+        sent.append(headers["X-BD-Delivery-Id"])
+        if len(sent) == 1:
+            return dlq.DeliveryReceipt(headers["X-BD-Delivery-Id"], 204)
+        raise AssertionError("unexpected bug in transport")
+
+    with pytest.raises(AssertionError, match="unexpected bug in transport"):
+        replay(ledger, partial_buggy_transport)
+    by_id = {r.event_id: r for r in ledger.records()}
+    # Record 1's resolution persists and record 2's ambiguous send records attempt+1/status=0.
+    assert by_id["first"].resolved is True
+    assert by_id["first"].attempts == 2
+    assert by_id["second"].resolved is False
+    assert by_id["second"].http_status == 0
+    assert by_id["second"].attempts == 2
+    assert by_id["second"].next_retry_at is not None
+
+
+def test_http_exception_and_keyerror_in_transport_continue_batch(ledger):
+    enqueue(ledger, "http-err")
+    enqueue(ledger, "key-err")
+    enqueue(ledger, "ok")
+    calls = 0
+
+    def flaky_transport(endpoint, body, headers):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise http.client.IncompleteRead(b"partial")
+        if calls == 2:
+            raise KeyError("missing-response-field")
+        return dlq.DeliveryReceipt(headers["X-BD-Delivery-Id"], 200)
+
+    summary = replay(ledger, flaky_transport)
+    assert summary == dlq.ReplaySummary(3, 1, 2, 0, 0)
+    by_id = {r.event_id: r for r in ledger.records()}
+    assert by_id["http-err"].http_status == 0 and by_id["http-err"].attempts == 2
+    assert by_id["key-err"].http_status == 0 and by_id["key-err"].attempts == 2
+    assert by_id["ok"].resolved is True
+
+
+@pytest.mark.parametrize(
+    "exc_factory",
+    [
+        lambda: VaultDecryptionError("synthetic decryption failure"),
+        lambda: VaultFormatError("synthetic format failure"),
+        lambda: VaultPathError("synthetic path failure"),
+        lambda: sqlite3.OperationalError("synthetic database locked"),
+        lambda: http.client.HTTPException("synthetic resolver http error"),
+    ],
+    ids=[
+        "vault-decryption",
+        "vault-format",
+        "vault-path",
+        "sqlite-operational",
+        "http-exception",
+    ],
+)
+def test_operational_resolve_errors_continue_batch(ledger, exc_factory):
+    enqueue(ledger, "blocked")
+    enqueue(ledger, "ready")
+
+    def flaky_resolve(record):
+        if record.event_id == "blocked":
+            raise exc_factory()
+        return source(record)
+
+    summary = dlq.replay_dlq_batch(
+        ledger, flaky_resolve, reply(202), limit=1, now=NOW + 100
+    )
+    assert summary == dlq.ReplaySummary(1, 1, 0, 0, 1)
+    by_id = {r.event_id: r for r in ledger.records()}
+    assert by_id["blocked"].resolved is False
+    assert by_id["blocked"].attempts == 1
+    assert by_id["blocked"].next_retry_at is not None
+    assert by_id["ready"].resolved is True
+    assert by_id["ready"].attempts == 2

@@ -9,7 +9,6 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from email.utils import parsedate_to_datetime
 
-
 # Longest wait one Retry-After may impose. A server (or a typo) asking for
 # years must not park a domain for good; a day is past any real rate window.
 MAX_RETRY_AFTER_S = 86400.0
@@ -195,7 +194,7 @@ class RateLimitAdapter:
             state = self._states.get(domain.strip().lower())
             return state.delays(now)[1] if state else 1 / self._initial
 
-    def domain_snapshot(self, domain: str, *, now: float) -> dict:
+    def domain_snapshot(self, domain: str, *, now: float) -> dict[str, str | float]:
         """Read the rate and both waits from the same observation."""
         domain = domain.strip().lower()
         with self._lock:

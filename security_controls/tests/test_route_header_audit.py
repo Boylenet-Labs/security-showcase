@@ -128,11 +128,11 @@ def test_unparseable_header_spec_fails_closed(bad_spec: object) -> None:
 
 
 def test_invalid_header_name_value_and_crlf_injection() -> None:
-    injected_secret = "nosniff\r\nX-Injected: synthetic-canary-split"
+    injected_canary = "nosniff\r\nX-Injected: synthetic-canary-split"
     headers = list(_compliant_headers().items()) + [
         ("Bad Header", "value"),
         ("X-Numeric", 123),
-        ("X-Extra", injected_secret),
+        ("X-Extra", injected_canary),
     ]
     report = audit_route_headers(headers, route="/inject")
     assert report.ok is False
@@ -142,7 +142,7 @@ def test_invalid_header_name_value_and_crlf_injection() -> None:
     inj = next(f for f in report.findings if f.code == "HEADER_INJECTION")
     assert inj.severity == CRITICAL
     assert "synthetic-canary-split" not in inj.message
-    assert redact_hash8(injected_secret) in inj.message
+    assert redact_hash8(injected_canary) in inj.message
 
 
 def test_missing_required_headers_and_report_only_hint() -> None:
@@ -551,6 +551,10 @@ def test_audit_set_cookie_flags_and_prefixes() -> None:
 
     unparseable = audit_set_cookie_flags(["not-a-cookie", 99])
     assert all(f.code == "COOKIE_UNPARSEABLE" and f.severity == HIGH for f in unparseable)
+    non_iterable = audit_set_cookie_flags(123)
+    assert len(non_iterable) == 1
+    assert non_iterable[0].code == "COOKIE_UNPARSEABLE"
+    assert non_iterable[0].severity == HIGH
 
 
 def test_rule_116_cookie_and_sensitive_headers_redacted_to_hash8() -> None:

@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import http.client
 import json
 import math
 import os
 import random
 import re
+import sqlite3
 import stat
 import tempfile
 import time
@@ -23,9 +25,29 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
+from security_controls.vault_crypto import VaultError
+
 _PERMANENT = {400, 401, 403, 404, 422}
 _DIGEST = re.compile("[0-9a-f]{64}")
 _ID = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:-]{0,127}")
+_RESOLVE_ERRORS = (
+    VaultError,
+    http.client.HTTPException,
+    LookupError,
+    OSError,
+    RuntimeError,
+    sqlite3.Error,
+    TypeError,
+    ValueError,
+)
+_TRANSPORT_ERRORS = (
+    http.client.HTTPException,
+    LookupError,
+    OSError,
+    RuntimeError,
+    TypeError,
+    ValueError,
+)
 
 
 def _integer(value: int, low: int = 1, high: int = 2**63 - 1) -> int:
@@ -130,6 +152,8 @@ class DlqRecord:
             if self.next_retry_at is not None:
                 raise ValueError("terminal delivery cannot be scheduled")
         else:
+            if self.next_retry_at is None:
+                raise ValueError("pending delivery requires next_retry_at")
             _number(self.next_retry_at)
 
 
@@ -172,7 +196,7 @@ class WebhookDlqLedger:
             os.close(fd)
 
     def _read(self) -> tuple[list[DlqRecord], int]:
-        latest = {}
+        latest: dict[tuple[str, str], DlqRecord] = {}
         count = 0
         try:
             fd = os.open(self.path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -347,8 +371,13 @@ def replay_dlq_batch(
     """Resolve (endpoint, body, key) only for due events and reconcile each receipt.
 
     Callbacks must use bounded timeouts and must not reenter the locked directory.
-    Missing data leaves an item pending without consuming the transport limit.
-    Ambiguous sends count as failures. Dry runs estimate selection before lookup.
+    Lookup failures matching ``(VaultError, http.client.HTTPException, LookupError,
+    OSError, RuntimeError, sqlite3.Error, TypeError, ValueError)`` leave an item pending
+    without consuming the transport limit; transport failures matching
+    ``(http.client.HTTPException, LookupError, OSError, RuntimeError, TypeError, ValueError)``
+    and invalid receipts count as ambiguous failures without stopping the batch. Any other
+    ``Exception`` from ``transport`` still records an ambiguous attempt before propagating so
+    backoff/quarantine remain truthful. Dry runs estimate selection before lookup.
     """
     _integer(limit)
     if type(dry_run) is not bool:
@@ -378,10 +407,12 @@ def replay_dlq_batch(
                     raise ValueError("source mismatch")
                 stamp = int(time.time() if now is None else cutoff)
                 headers = build_hmac_headers(key, body, delivery_id, timestamp=stamp)
-            except Exception:
+            except _RESOLVE_ERRORS:
                 unavailable += 1
                 continue
             selected += 1
+            status = 0
+            unexpected_error: Exception | None = None
             try:
                 receipt = transport(endpoint, body, headers)
                 if (
@@ -390,8 +421,13 @@ def replay_dlq_batch(
                 ):
                     raise ValueError("unmatched delivery receipt")
                 status = _integer(receipt.http_status, 100, 599)
-            except Exception:
+            except _TRANSPORT_ERRORS:
                 status = 0
+            except Exception as exc:
+                # Always persist the ambiguous attempt before re-raising so a failing
+                # record cannot leave its send unrecorded or head-of-line block replays.
+                status = 0
+                unexpected_error = exc
             attempts = record.attempts + 1
             success = 200 <= status < 300
             retry = None
@@ -417,4 +453,6 @@ def replay_dlq_batch(
             records.remove(record)
             records.append(updated)
             count = min(count + 1, ledger.max_records)
+            if unexpected_error is not None:
+                raise unexpected_error
     return ReplaySummary(selected, resolved, retried, quarantined, unavailable)

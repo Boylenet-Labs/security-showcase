@@ -27,9 +27,9 @@ import ipaddress
 import json
 import math
 import os
-from pathlib import Path
 import re
 import tempfile
+from pathlib import Path
 from urllib.parse import urlsplit
 
 
@@ -273,20 +273,19 @@ def write_metrics(path, inputs, report):
         not path.exists()
         or (path.is_file() and all(not path.samefile(p) for p in inputs if p.exists()))
     )
+    scope_json = json.dumps(report["audit_scope"])
+    checks_avail_json = json.dumps(report["checks_service_availability"])
+    pass_val = int(report["status"] == "PASS")
+    faults_val = len(report["faults"])
     output = (
-        "# audit_scope=%s checks_service_availability=%s\n"
+        f"# audit_scope={scope_json} checks_service_availability={checks_avail_json}\n"
         "# HELP bd_p3_ctrdig_scope_info Explicit audit scope metadata (image conformance, OOM, restarts only; does not check live service availability)\n"
         "# TYPE bd_p3_ctrdig_scope_info gauge\n"
         'bd_p3_ctrdig_scope_info{audit_scope="image_conformance_oom_restarts_only",checks_service_availability="false"} 1\n'
         "# TYPE bd_p3_ctrdig_pass gauge\n"
-        "bd_p3_ctrdig_pass %d\n"
+        f"bd_p3_ctrdig_pass {pass_val}\n"
         "# TYPE bd_p3_ctrdig_faults gauge\n"
-        "bd_p3_ctrdig_faults %d\n"
-    ) % (
-        json.dumps(report["audit_scope"]),
-        json.dumps(report["checks_service_availability"]),
-        report["status"] == "PASS",
-        len(report["faults"]),
+        f"bd_p3_ctrdig_faults {faults_val}\n"
     )
     with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False) as temp:
         try:

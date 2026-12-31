@@ -1,11 +1,11 @@
 """Offline controls for the container and registry CLI."""
 
 import json
-from pathlib import Path
 import runpy
 import stat
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -22,7 +22,7 @@ def save(path, value):
 
 
 def cli(*args, code=0):
-    proc = subprocess.run(
+    proc = subprocess.run(  # noqa: S603 - invokes repository CLI with sys.executable
         [sys.executable, SCRIPT, "--json", *args], text=True, capture_output=True
     )
     assert MARKER not in proc.stdout + proc.stderr

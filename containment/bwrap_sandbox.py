@@ -181,7 +181,7 @@ def build_bwrap_command(
             "--dev",
             "/dev",
             "--tmpfs",
-            "/tmp",
+            "/tmp",  # noqa: S108 - isolated bubblewrap tmpfs mount, not host /tmp
             "--bind",
             ws,
             "/workspace",
